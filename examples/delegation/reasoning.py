@@ -17,8 +17,10 @@ class ModelError(Exception):
 
 
 class Session:
-    def __init__(self, port):
+    def __init__(self, port, on_sent=None):
         self.port = port
+        self.on_sent = on_sent
+        self.selected = None
         self.calls = 0
         self.tokens = 0
         self.seconds = 0.0
@@ -31,7 +33,7 @@ class Session:
         start = time.monotonic()
         self.calls += 1
         try:
-            result = completion(self.port, payload)
+            result = completion(self.port, payload, self.on_sent)
             usage = result.get("usage", {}).get("total_tokens")
             if usage is None:
                 self.tokens = None
@@ -58,6 +60,7 @@ class Session:
             raise ModelError("Invalid tool call") from None
         if type(args) is not dict or set(args) != {"resource"} or args["resource"] not in ("alpha", "beta"):
             raise ModelError("Invalid arguments")
+        self.selected = args["resource"]
         return args
 
     def compare(self, value, expected):
@@ -68,6 +71,18 @@ class Session:
             raise ModelError("Expected a boolean answer")
         return answer.lower() == "true"
 
+    def relay(self, exchange, value, limit):
+        request = exchange(value, limit=limit)
+        if value == "ready":
+            return request
+        if "resource" in value and request == {"select": value["resource"]}:
+            response = self.select(value["resource"])
+        elif "region" in value and request == {"compare": value["region"]}:
+            response = self.compare(value["region"], "east")
+        else:
+            raise PermissionError("Unexpected relay request")
+        return exchange(response, limit=limit)
+
 
 class ModelWorker(DockerWorker):
     def __init__(self, session):
@@ -75,13 +90,4 @@ class ModelWorker(DockerWorker):
         super().__init__(IMAGE, ("python", "-I", "-S", "-u", "-c", PROGRAM.read_text()))
 
     def exchange(self, value, *, limit=128):
-        request = super().exchange(value, limit=limit)
-        if value == "ready":
-            return request
-        if "resource" in value and request == {"select": value["resource"]}:
-            response = self.session.select(value["resource"])
-        elif "region" in value and request == {"compare": value["region"]}:
-            response = self.session.compare(value["region"], "east")
-        else:
-            raise PermissionError("Unexpected relay request")
-        return super().exchange(response, limit=limit)
+        return self.session.relay(super().exchange, value, limit)

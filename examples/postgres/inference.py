@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from http.client import HTTPConnection
 
 
-def completion(port, payload):
+def completion(port, payload, on_sent=None):
     # Only this fixed endpoint is reachable via the relay.
     body = {"messages": payload["messages"], "temperature": 0, "max_tokens": 128}
     if "tools" in payload:
@@ -17,6 +17,8 @@ def completion(port, payload):
     try:
         client.request("POST", "/v1/chat/completions", json.dumps(body),
                        {"Content-Type": "application/json"})
+        if on_sent:
+            on_sent()
         response = client.getresponse()
         if response.status != 200:
             raise RuntimeError(f"Local inference failed (HTTP {response.status})")

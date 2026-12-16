@@ -62,3 +62,67 @@ class EvidenceTests(unittest.TestCase):
             self.assertEqual(len(calls), 1)
             self.assertEqual(calls, review.releases())
             self.assertEqual(review.cancel("owner"), "cancelled")
+
+
+class HandoffTests(unittest.TestCase):
+    """Run the deployed worker program on a private local pipe without Docker or a model."""
+
+    def setUp(self):
+        from examples.delegation import reasoning, review
+        self.enterContext(patch.object(review, "PROGRAM", reasoning.PROGRAM))
+        self.infer = self.enterContext(patch.object(reasoning, "completion"))
+        self.now = 0
+        self.review = review.Commissioner(lambda: self.now).decide(
+            "owner", "test", review.Proposal("alpha"), allow=True)
+        self.calls = []
+        self.session = Session(0)
+
+        class Local(review.Specialist):
+            def exchange(worker, value, *, limit):
+                return self.session.relay(super().exchange, value, limit)
+
+        self.launch = Local
+
+    def read(self, alias, request_id):
+        self.calls.append(request_id)
+        return {"region": "east"}
+
+    def test_cancel_before_read(self):
+        def choose(*args):
+            self.review.cancel("owner")
+            return selection()
+
+        self.infer.side_effect = choose
+        with self.review.start("owner", self.read, self.launch) as run:
+            with self.assertRaises(PermissionError):
+                run.deliver("reviewer")
+            self.assertEqual(self.review.authority.events[-1]["reason"], "cancelled")
+        self.assertEqual(self.calls, [])
+        self.assertIsNotNone(run.worker.process.poll())
+
+    def test_expiry_before_publication(self):
+        def choose(port, payload, on_sent):
+            if "tools" in payload:
+                return selection()
+            self.now = 60
+            return response(content="True")
+
+        self.infer.side_effect = choose
+        with self.assertRaisesRegex(PermissionError, "Publication denied"):
+            with self.review.start("owner", self.read, self.launch) as run:
+                run.deliver("reviewer")
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.review.cancel("owner"), "expired")
+
+    def test_outside_scope(self):
+        self.infer.return_value = selection("beta")
+        with self.assertRaises(PermissionError), self.review.start("owner", self.read, self.launch) as run:
+            run.deliver("reviewer")
+        self.assertEqual(self.calls, [])
+
+    def test_inference_timeout(self):
+        self.infer.side_effect = TimeoutError()
+        with self.assertRaises(ModelError), self.review.start("owner", self.read, self.launch) as run:
+            run.deliver("reviewer")
+        self.assertEqual(self.calls, [])
+        self.assertIsNotNone(run.worker.process.poll())
