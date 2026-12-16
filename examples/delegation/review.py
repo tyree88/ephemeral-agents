@@ -9,7 +9,7 @@ from pathlib import Path
 from dataclasses import dataclass
 from threading import Lock
 
-from authorization import Authority
+from authorization import Authority, MetadataTool
 from workers import Host, StreamWorker
 
 PROGRAM = Path(__file__).with_name("specialist.py")
@@ -99,7 +99,7 @@ class Review:
         return self.authority.close(actor, self._handle, "cancelled")
 
     @contextmanager
-    def start(self, actor, launch=Specialist):
+    def start(self, actor, provider, launch=Specialist):
         if actor != "owner":
             raise PermissionError("Owner required")
         with self._lock:
@@ -117,9 +117,26 @@ class Review:
                 raise PermissionError("Unexpected worker")
             self.authority.authorize(host.verify(worker.channel), self._handle, "metadata.read",
                                      self.resource, self.alias, "bind")
-            yield worker
+            yield Execution(self, worker, MetadataTool(self.authority, host.verify, provider))
         finally:
             try:
                 self.cancel("owner")
             finally:
                 host.close()
+
+
+@dataclass
+class Execution:
+    """Trusted relay. The specialist can supply only the resource argument."""
+
+    review: Review
+    worker: StreamWorker
+    tool: MetadataTool
+
+    def read(self):
+        args = self.worker.exchange({"resource": self.review.resource})
+        if type(args) is not dict or set(args) != {"resource"}:
+            raise PermissionError("Invalid specialist request")
+        return self.tool.invoke(self.worker.channel, {
+            "handle": self.review._handle, "action": "metadata.read", **args,
+        })

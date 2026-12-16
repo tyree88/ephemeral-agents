@@ -2,7 +2,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 import unittest
 
-from examples.delegation.review import Commissioner, Proposal, discover
+from examples.delegation.review import Commissioner, Proposal, Specialist, discover
+from scenario import Scenario
 
 
 class DiscoveryTests(unittest.TestCase):
@@ -49,6 +50,7 @@ class ApprovalTests(unittest.TestCase):
 class LaunchTests(unittest.TestCase):
     def setUp(self):
         self.now = 0
+        self.lab = Scenario()
         self.host = Commissioner(lambda: self.now)
         self.review = self.approve("a")
 
@@ -58,8 +60,8 @@ class LaunchTests(unittest.TestCase):
     def test_one_launch(self):
         def attempt(_):
             try:
-                with self.review.start("owner") as worker:
-                    return worker.instance_id
+                with self.review.start("owner", self.lab.metadata) as run:
+                    return run.worker.instance_id
             except PermissionError:
                 return None
 
@@ -70,19 +72,17 @@ class LaunchTests(unittest.TestCase):
 
     def test_no_unauthorized_start(self):
         for actor in ("discovery", "specialist"):
-            with self.assertRaises(PermissionError), self.review.start(actor, self.fail):
+            with self.assertRaises(PermissionError), self.review.start(actor, self.lab.metadata, self.fail):
                 self.fail()
         self.review.cancel("owner")
-        with self.assertRaises(PermissionError), self.review.start("owner", self.fail):
+        with self.assertRaises(PermissionError), self.review.start("owner", self.lab.metadata, self.fail):
             self.fail()
         other = self.approve("b")
         self.now = 60
-        with self.assertRaises(PermissionError), other.start("owner", self.fail):
+        with self.assertRaises(PermissionError), other.start("owner", self.lab.metadata, self.fail):
             self.fail()
 
     def test_partial_start(self):
-        from examples.delegation.review import Specialist
-
         for mode in ("cancel", "expire", "failed"):
             review = self.approve(mode)
             worker = Specialist(review.alias)
@@ -97,6 +97,33 @@ class LaunchTests(unittest.TestCase):
                     worker.exchange = lambda _: "failed"
                 return worker
 
-            with self.assertRaises(PermissionError), review.start("owner", launch):
+            with self.assertRaises(PermissionError), review.start("owner", self.lab.metadata, launch):
                 self.fail()
             self.assertIsNotNone(worker.process.poll())
+
+    def test_binding(self):
+        peer = self.approve("b")
+        with self.review.start("owner", self.lab.metadata) as a, peer.start("owner", self.lab.metadata) as b:
+            self.assertNotEqual(a.worker.instance_id, b.worker.instance_id)
+            msg = dict(action="metadata.read", resource="alpha", handle=self.review._handle)
+            for channel, request in [
+                (b.worker.channel, msg), (None, msg), (a.worker.channel, dict(msg, handle=peer._handle)),
+                (a.worker.channel, dict(msg, action="write")), (a.worker.channel, dict(msg, resource="beta")),
+                (a.worker.channel, dict(msg, worker=self.review.alias)),
+            ]:
+                with self.assertRaises(PermissionError):
+                    a.tool.invoke(channel, request)
+            self.assertEqual(self.lab.calls, [])
+            self.assertEqual(a.read(), {"region": "east"})
+        with self.approve("replacement").start("owner", self.lab.metadata) as successor:
+            with self.assertRaises(PermissionError):
+                a.tool.invoke(successor.worker.channel, msg)
+            self.assertEqual(len(self.lab.calls), 1)
+
+    def test_startup_consumes_approval_time(self):
+        self.now = 59
+        with self.review.start("owner", self.lab.metadata) as run:
+            self.now = 60
+            with self.assertRaises(PermissionError):
+                run.read()
+        self.assertEqual(self.lab.calls, [])
