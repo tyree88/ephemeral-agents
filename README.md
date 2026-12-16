@@ -1,6 +1,6 @@
 # Ephemeral Agents
 
-**An identity and authorization service for AI agents.** Give an existing agent access to a specific resource for one task. Revoke that access while the agent keeps running.
+**Task-scoped authorization for AI agents.** Give an existing agent access to a specific resource for one task. Revoke that access while the agent keeps running.
 
 Your application chooses how to build, run and coordinate agents. Ephemeral Agents verifies who is calling and decides whether the requested action is still authorized. The tool that controls access to the resource enforces that decision.
 
@@ -15,6 +15,22 @@ A storage agent runs all day. At 9:00, an operator gives it five minutes to revi
 A tool that checks only the token signature and expiry could still allow the read. A tool that checks the current assignment can deny it immediately after cancellation is confirmed. Another agent with its own approval for the same bucket can keep working.
 
 The agent can stay online for days while each assignment grants access for minutes.
+
+## Try it with a real agent and PostgreSQL
+
+[Developer quickstart](examples/postgres/README.md) · [Live model trace](examples/postgres/README.md#observed-live-run) · [Integration tests](examples/postgres/test_postgres.py)
+
+With Python 3.12 and Docker running Linux containers, run the direct checks from the repository root. They start a private PostgreSQL fixture, test access from isolated workers and remove the fixture.
+
+```sh
+examples/postgres/run.sh
+```
+
+For the live walkthrough, [set up llama-server and Qwen](examples/postgres/README.md#run-the-agent), then run `examples/postgres/demo.sh`. Approve a read, change the row and cancel access. Watch PostgreSQL count zero new lookups for the cancelled worker while its peer still sees the updated region.
+
+![A networkless worker uses the host relay for local inference. The tool verifies the worker and assignment, reads through a restricted PostgreSQL view and checks again before releasing the region.](docs/postgres.svg)
+
+**Follow the green path.** The model chooses a resource. The trusted host supplies the handle and operation. The tool checks the live assignment before the query and again before releasing the region. Only the reader connects to PostgreSQL for lookups. The operator separately seeds, updates and measures the fixture.
 
 ## Run the offline check
 
@@ -78,12 +94,12 @@ All three launchers run **16 shared tests** against [the same approval](tests/ap
 | Fresh approval on fixed inventory | Only beta | Only beta | Only beta |
 | Calls across cancellation | `1, 0, 1, 1` | `1, 0, 1, 1` | `1, 0, 1, 1` |
 
-To try another launcher, reuse [AuthorizationCases](tests/test_authorization.py) with a host-side adapter like [DockerWorker](tests/docker_suite.py). Supply distinct instance IDs and private channels, verify channel ownership and liveness, relay requests and results, and clean up the pair. Keep runtime decisions outside the policy.
+To try another launcher, reuse [AuthorizationCases](tests/test_authorization.py) with a host-side adapter like [DockerWorker](workers.py). Supply distinct instance IDs and private channels, verify channel ownership and liveness, relay requests and results, and clean up the pair. Keep runtime decisions outside the policy.
 
 ### Pitfalls across runtimes
 
 - **A container ID alone proves too little.** The host attaches to the container it created and checks its running state on each decision. This costs an extra Docker inspection per check and assumes a trusted daemon. The containers have no network or Docker socket. This exercise leaves the policy on the same host.
-- **A denial can get lost during delivery.** When we stopped a container mid-read, sending a denial down its closed stream raised `BrokenPipeError`. The Docker adapter now relays only authorized results. The [exit test](tests/docker_suite.py#L77-L78) checks that the host still sees the denial.
+- **A denial can get lost during delivery.** When we stopped a container mid-read, sending a denial down its closed stream raised `BrokenPipeError`. The Docker adapter now relays only authorized results. The [exit test](tests/docker_suite.py) checks that the host still sees the denial.
 - **A mock can skip the behavior under test.** The recipient test now removes the active binding during a read. Both adapters have to verify the channel again before release. Outages remain simulated.
 
 ### Integrating an existing agent
@@ -118,7 +134,7 @@ The [A2A example in the build plan](BUILD_PLAN.md#b--create-specialists-dynamica
 
 ## What has been verified
 
-[All nine acceptance scenarios](SPEC.md#testing-decisions) run on all three launchers. [GitHub Actions](https://github.com/tyree88/ephemeral-agents/actions/workflows/offline.yml) runs the offline process suite. Docker and SPIRE runs are opt-in. Time, provider responses, owner permissions and outages are simulated.
+[All nine acceptance scenarios](SPEC.md#testing-decisions) run on all three launchers. [GitHub Actions](https://github.com/tyree88/ephemeral-agents/actions/workflows/offline.yml) runs separate offline and PostgreSQL jobs. The three-launcher comparison uses synthetic storage. The PostgreSQL example uses real database queries over synthetic rows. The live model, Docker comparison and SPIRE lab run locally.
 
 | Progress | Work | Evidence or next decision |
 | --- | --- | --- |
@@ -127,6 +143,7 @@ The [A2A example in the build plan](BUILD_PLAN.md#b--create-specialists-dynamica
 | 🟨 Maintainer review | [Distribution #17](https://github.com/tyree88/ephemeral-agents/issues/17) | Choose licensing terms and approve publication |
 | 🟩 Verified locally | [Portability #18](https://github.com/tyree88/ephemeral-agents/issues/18) · [#19](https://github.com/tyree88/ephemeral-agents/issues/19) | Shared tests pass on process and Docker workers |
 | 🟩 Verified locally | [SPIFFE/SPIRE #45–52](https://github.com/tyree88/ephemeral-agents/milestone/1) | Renewal preserves scope. Replacement needs approval. |
+| 🟩 Verified locally and in CI | [PostgreSQL #54–62](https://github.com/tyree88/ephemeral-agents/milestone/2) | Direct checks in CI. Model walkthrough verified locally. |
 
 [GKE workload identity](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/workload-identity) and the [OAuth Workload Authorization Grant draft](https://datatracker.ietf.org/doc/html/draft-carleton-workload-authz-grant-02) are optional experiments. A2A, cloud identities and OAuth token exchange remain untested.
 

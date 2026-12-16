@@ -2,7 +2,7 @@
 
 import unittest
 
-from scenario import Host
+from workers import Host
 
 
 class Proof:

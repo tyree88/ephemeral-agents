@@ -6,7 +6,8 @@ from threading import Event
 from unittest.mock import patch
 
 from authorization import Authority, MetadataTool, Request
-from scenario import Host, IssuanceSnapshot, LocalWorker, Scenario
+from workers import Host
+from scenario import IssuanceSnapshot, LocalWorker, Scenario
 
 
 EXAMPLE = json.loads(Path(__file__).with_name("approval.example.json").read_text())
