@@ -293,3 +293,30 @@ class AuthorizationCases:
 class AuthorizationTests(AuthorizationCases, unittest.TestCase):
     def launch(self, alias):
         return LocalWorker()
+
+
+class ExistingAgentTests(unittest.TestCase):
+    def test_existing_worker_requires_approval(self):
+        # The application owns this process before the tool or assignment exists.
+        worker = LocalWorker()
+        self.addCleanup(worker.close)
+        lab = Scenario()
+        alias = lab.workers[0]
+
+        def verify(channel):
+            return alias if worker.proves(channel) else None
+
+        authority = Authority({(lab.owner, alias, "alpha")}, lab.clock)
+        tool = MetadataTool(authority, verify, lab.metadata)
+        request = {"action": "metadata.read", "resource": "alpha"}
+
+        with self.assertRaises(PermissionError):
+            worker.invoke(tool, dict(request, handle="unissued"))
+        self.assertEqual(lab.calls, [])
+        self.assertEqual(authority.events[-1]["principal"], alias)
+        self.assertEqual(authority.events[-1]["reason"], "unknown_assignment")
+
+        handle = authority.approve(lab.owner, **EXAMPLE)
+        result = worker.invoke(tool, dict(request, handle=handle))
+        self.assertEqual(result, {"region": "east"})
+        self.assertEqual(lab.calls, [("alpha", authority.events[-1]["request_id"])])

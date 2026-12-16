@@ -16,6 +16,10 @@ A tool that checks only the token signature and expiry could still allow the rea
 
 The agent can stay online for days while each assignment grants access for minutes.
 
+## Bring your own agent
+
+[Run the integration contract check](docs/bring-your-own-agent.md) with an already running worker. Verify zero provider reads before approval and one filtered read afterward. The check uses a local test process and synthetic storage.
+
 ## Delegate a review without giving discovery read access
 
 Run `python3 -m examples.delegation.demo` from the repository root on Unix with Python 3.12. A list-only agent proposes two resources. The owner rejects beta and approves two independent reviews of alpha. Cancel A while both processes are running. A makes **zero reads**. B makes **one read** and returns a boolean to the designated reviewer.
