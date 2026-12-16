@@ -158,3 +158,34 @@ class AuthorizationTests(unittest.TestCase):
         self.assertFalse(self.lab.calls)
         self.read(first)
         self.read(second, channel=2)
+
+    def cancellation_sequence(self):
+        primary = self.approval()
+        sibling = self.approval(worker=self.b, recipient=self.b, request_key="peer")
+        independent = self.approval(request_key="independent")
+        with self.assertRaises(PermissionError):
+            self.auth.close("backup", primary, "cancelled")
+
+        deltas = []
+        def attempt(handle, channel=1):
+            before = len(self.lab.calls)
+            try:
+                self.read(handle, channel)
+            except PermissionError:
+                self.assertEqual(len(self.lab.calls), before)
+            else:
+                self.assertEqual(len(self.lab.calls), before + 1)
+            deltas.append(len(self.lab.calls) - before)
+
+        attempt(primary)
+        self.lab.now = 120
+        for _ in range(2):
+            self.assertEqual(self.auth.close(self.owner, primary, "cancelled"), "cancelled")
+        attempt(primary)
+        attempt(sibling, channel=2)
+        attempt(independent)
+        self.assertTrue(all(client.process.is_alive() for client in self.clients.values()))
+        return deltas
+
+    def test_cancel_only_one_assignment(self):
+        self.assertEqual(self.cancellation_sequence(), [1, 0, 1, 1])
