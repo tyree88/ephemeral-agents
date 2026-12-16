@@ -73,6 +73,8 @@ The [A2A example in the build plan](BUILD_PLAN.md#b--create-specialists-dynamica
 
 ## Roadmap
 
+Follow the [implementation tracker](https://github.com/tyree88/ephemeral-agents/issues/1) for dependencies and open tasks.
+
 The first milestone is an offline comparison using synthetic storage data. Run the same requests with permissions fixed at issuance and with a live assignment check. The cancelled read should be the first point where the results diverge.
 
 | Milestone | Evidence required |

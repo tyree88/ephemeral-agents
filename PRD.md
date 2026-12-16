@@ -36,4 +36,4 @@ Ask which requirement it satisfies and what a caller could observe if it were mi
 - This document defines who benefits and what qualifies for release.
 - The [spec](SPEC.md) defines user stories and observable behavior.
 - The [architecture requirements](ARD.md) define trust assumptions, decision order and failure handling.
-- The [build plan](BUILD_PLAN.md) tracks dependencies and delivery. Its checkboxes are the implementation status.
+- The [build plan](BUILD_PLAN.md) tracks dependencies and delivery. [GitHub Issues](https://github.com/tyree88/ephemeral-agents/issues/1) tracks live implementation status.

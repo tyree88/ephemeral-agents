@@ -13,7 +13,7 @@
 
 ## Task map
 
-Check a row only after the pass condition is observed. Attach the command, revision and redacted result to the change review. If a dependency changes, rerun its affected scenarios. Keep provider credentials out of the worker. See the architecture document for trust and timing assumptions.
+Use the [parent issue](https://github.com/tyree88/ephemeral-agents/issues/1) for live status. Check a row only after the pass condition is observed. Attach the command, revision and redacted result to the change review. If a dependency changes, rerun its affected scenarios. Keep provider credentials out of the worker. See the architecture document for trust and timing assumptions.
 
 ### A · Prove the permission boundary locally
 
@@ -38,7 +38,7 @@ Check a row only after the pass condition is observed. Attach the command, revis
 
 | Done | ID | Depends | Change | Pass condition |
 |---|---|---|---|---|
-| [ ] | P1 | A1 | Add ignore rules and synthetic sample configuration before the first commit. | Local keys, tokens, cloud state, private traces and kubeconfigs are excluded. Scan staged files and history before publication. |
+| [ ] | P1 | A1 | Add ignore rules and synthetic sample configuration before the first implementation commit. | Local keys, tokens, cloud state, private traces and kubeconfigs are excluded. Scan staged files and history before publication. |
 | [ ] | P2 | A12, P1 | Document the offline command and run it in credential-free CI. | T1–T9 pass from a clean checkout without provider SDKs or a container engine. |
 | [ ] | P3 | P2 | Document the architecture, trust boundaries, threat model and a redacted trace in the README. | A reader can identify the standing privilege, what expires, who enforces resource scope and which tests ran live. |
 | [ ] | P4 | P3 | Review licensing, third-party assets, history and cloud instructions. | No private interview notes, employer details, real inventory or secrets. Publish only after explicit approval. |
