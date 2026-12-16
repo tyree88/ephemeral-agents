@@ -1,7 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from threading import Event
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import unittest
 
 from examples.delegation.review import Commissioner, Finding, Proposal, Specialist, discover
@@ -60,16 +60,32 @@ class LaunchTests(unittest.TestCase):
         return self.host.decide("owner", key, Proposal(resource), allow=True)
 
     def test_one_launch(self):
-        def attempt(_):
-            try:
-                with self.review.start("owner", self.lab.metadata) as run:
-                    return run.worker.instance_id
-            except PermissionError:
-                return None
+        launch = Mock(side_effect=Specialist)
+        entered, resume = Event(), Event()
 
+        def attempt():
+            try:
+                with self.review.start("owner", self.lab.metadata, launch):
+                    entered.set()
+                    if launch.call_count == 1:
+                        self.assertTrue(resume.wait(5))
+                    return True
+            except PermissionError:
+                return False
+
+        # A duplicate can start and then fail binding. Count launches before shutdown.
         with ThreadPoolExecutor(4) as pool:
-            self.assertEqual(sum(bool(x) for x in pool.map(attempt, range(8))), 1)
-        self.assertIsNone(attempt(0))
+            first = pool.submit(attempt)
+            try:
+                self.assertTrue(entered.wait(5))
+                retries = [pool.submit(attempt) for _ in range(3)]
+                for retry in retries:
+                    retry.result(timeout=6)
+            finally:
+                resume.set()
+            self.assertTrue(first.result())
+        self.assertFalse(attempt())
+        self.assertEqual(launch.call_count, 1)
         self.assertIs(self.approve("a"), self.review)
 
     def test_no_unauthorized_start(self):
@@ -217,7 +233,7 @@ class LaunchTests(unittest.TestCase):
                 def exit_after_finding():
                     finding = assess()
                     run.worker.close()
-                    run.worker.close = lambda: (_ for _ in ()).throw(OSError())
+                    run.worker.close = Mock(side_effect=OSError)
                     return finding
 
                 run.assess = exit_after_finding
