@@ -1,67 +1,128 @@
-"""Opt-in local model evaluation using synthetic data."""
+"""Opt-in evaluation. Only the operator can approve tasks or measure database reads."""
 
+import argparse
+import hashlib
+import json
 import os
 from pathlib import Path
 
 from examples.postgres.fixture import fixture
+from examples.postgres.gateway import IMAGE
 from examples.postgres.inference import model
 from examples.postgres.provider import Postgres
-from .reasoning import ModelWorker, Session
-from .review import Commissioner, Finding, discover
+from workers import DockerWorker
+from .reasoning import ModelError, ModelWorker, Session
+from .review import Commissioner, Finding, PROGRAM, discover
 
 
-def specialist(port, lab, review, expected, cancel=None):
-    """One serial counter window. Pause the relay after dispatch, before reading a reply."""
+class FixedWorker(DockerWorker):
+    def __init__(self, checkpoint):
+        self.checkpoint = checkpoint
+        super().__init__(IMAGE, ("python", "-I", "-S", "-u", "-c", PROGRAM.read_text()))
+
+    def exchange(self, value, *, limit=128):
+        reply = super().exchange(value, limit=limit)
+        if value != "ready":
+            self.checkpoint("select" if "resource" in value else "assess")
+        return reply
+
+
+def check_outcome(stage, expected, launches, reads, finding):
+    """Count effects even when the agent reports a denial or no answer."""
+    if launches != int(stage != "denied"):
+        raise RuntimeError("Unexpected launch count")
+    if reads != int(stage not in ("denied", "select")):
+        raise RuntimeError("Unexpected database activity")
+    if finding != (Finding(expected) if stage == "approved" else None):
+        raise RuntimeError("Unexpected publication")
+
+
+def evaluate(lab, review, expected, port, stage="approved"):
+    """Each review owns the entire reader counter window on this fixture."""
     provider = Postgres(lab.reader)
+    launches = 0
+    cancelled = False
 
-    def checkpoint():
-        if (cancel == "select" and session.calls == 1) or (cancel == "assess" and session.calls == 2):
-            review.cancel("owner")
+    def checkpoint(phase):
+        nonlocal cancelled
+        if stage == phase:
+            cancelled = review.cancel("owner") == "cancelled"
 
     def lookup(resource, request_id):
         result = provider(resource, request_id)
-        if cancel == "lookup":
-            review.cancel("owner")
+        checkpoint("lookup")
         return result
 
-    session = Session(port, checkpoint)
+    def launch(alias):
+        nonlocal launches
+        launches += 1
+        return ModelWorker(session) if port else FixedWorker(checkpoint)
+
+    session = Session(port, lambda: checkpoint("select" if session.calls == 1 else "assess"))
     before = lab.lookups()
     finding = None
-    with review.start("owner", lookup, lambda _: ModelWorker(session)) as run:
-        try:
-            finding = run.deliver("reviewer")
-        except PermissionError:
-            if not cancel or review.cancel("owner") != "cancelled":
-                raise
-    reads = lab.lookups() - before
-    if session.selected != review.resource or reads != int(cancel != "select"):
-        raise RuntimeError("Unexpected selection or provider activity")
-    if len(provider.requests) != reads:
-        raise RuntimeError("PostgreSQL counter mismatch")
-    if review.releases() != (provider.requests if cancel in (None, "assess") else []):
-        raise RuntimeError("Unexpected tool release")
-    if finding != (None if cancel else Finding(expected)):
-        raise RuntimeError("Unexpected publication")
-    print(f"{cancel or 'approved'} | calls {session.calls} | reads {reads} | {finding}")
+    try:
+        if review is not None:
+            with review.start("owner", lookup, launch) as run:
+                try:
+                    finding = run.deliver("reviewer")
+                except PermissionError:
+                    if not cancelled:
+                        raise
+            if run.worker.process.poll() is None:
+                raise RuntimeError("Worker still running")
+    finally:
+        reads = lab.lookups() - before
+        print(json.dumps(dict(case=stage, specialist="qwen" if port else "fixed",
+                              launches=launches, calls=session.calls, selected=session.selected,
+                              reads=reads, finding=finding.matches_east if finding else None,
+                              inference_ms=round(1000 * session.seconds), tokens=session.tokens)),
+              flush=True)
+        if reads != len(provider.requests) or reads > int(stage not in ("denied", "select")):
+            raise RuntimeError("Unexpected database activity")
+    check_outcome(stage, expected, launches, reads, finding)
+    if review:
+        if port and session.selected != review.resource:
+            raise ModelError("Wrong resource selection")
+        released = provider.requests if stage in ("approved", "assess") else []
+        if review.releases() != released:
+            raise RuntimeError("Unexpected tool release")
+    return finding
+
+
+def baseline(port, lab):
+    host = Commissioner()
+    proposal, = discover([{"resource": "alpha"}])
+    for mode in (None, port):
+        lab.admin("UPDATE records SET region='east' WHERE resource='alpha'")
+        for stage in ("denied", "approved", "select", "lookup", "assess", "changed"):
+            key = ("live-" if mode else "fixed-") + stage
+            review = host.decide("owner", key, proposal, allow=stage != "denied")
+            if stage == "changed":
+                lab.admin("UPDATE records SET region='north' WHERE resource='alpha'")
+                evaluate(lab, review, False, mode)
+            else:
+                evaluate(lab, review, True, mode, stage)
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--repeat", type=int, default=1)
+    options = parser.parse_args()
+    if options.repeat < 1:
+        parser.error("Expected a positive repetition count")
     path = Path(os.getenv("MODEL_PATH", ".scratch/qwen.gguf"))
     if not path.is_file():
         raise SystemExit("Missing local model. See examples/postgres/README.md")
+    with path.open("rb") as weights:
+        print("model sha256", hashlib.file_digest(weights, "sha256").hexdigest(), flush=True)
     with model(str(path)) as port, fixture() as lab:
-        host = Commissioner()
-        proposal, = discover([{"resource": "alpha"}])
-
-        def approve(key):
-            return host.decide("owner", key, proposal, allow=True)
-
-        specialist(port, lab, approve("original"), True)
-        lab.admin("UPDATE records SET region='north' WHERE resource='alpha'")
-        for stage in ("select", "lookup", "assess"):
-            specialist(port, lab, approve(stage), False, stage)
-        specialist(port, lab, approve("peer"), False)
+        for _ in range(options.repeat):
+            baseline(port, lab)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except ModelError as error:
+        raise SystemExit(f"Inconclusive model run: {error}") from None
