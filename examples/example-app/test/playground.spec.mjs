@@ -126,7 +126,8 @@ test('lost connection never replays an owner decision', async ({ page, context }
   await context.setOffline(true)
   try {
     await expect(page.locator('.guide [role=alert]')).toContainText('Connection interrupted')
-    await expect(page.getByText('Run both checks')).toBeDisabled()
+    // The connection may drop between A's registration and B's startup.
+    await expect(page.locator('.guide .primary')).toBeDisabled()
   } finally {
     await context.setOffline(false)
   }
@@ -143,7 +144,8 @@ for (const variant of ['Qwen', 'QwenChanged']) {
     test.skip(!process.env.PLAY_LIVE, 'Requires Docker and pinned local Qwen')
     test.setTimeout(100000)
     await page.goto('/')
-    await page.getByLabel('Data source').selectOption(variant)
+    await click(page, 'Live Qwen')
+    await page.getByLabel('Test data').selectOption(variant)
     await click(page, 'Start investigation')
     await click(page, 'Approve both')
     for (const name of ['Run both checks', 'Revoke Agent A', 'Retry both checks', 'Reapprove A', 'Run A again']) {

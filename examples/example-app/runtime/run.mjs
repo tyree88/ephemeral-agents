@@ -38,7 +38,12 @@ export class Investigation {
     for (const listener of this.listeners) listener(event)
   }
 
-  async begin(provider = 'Synthetic', live = false, north = false) {
+  begin(...options) {
+    this.pending = this.prepare(...options)
+    return this.pending
+  }
+
+  async prepare(provider = 'Synthetic', live = false, north = false) {
     this.provider = provider
     if (live) {
       this.mode = 'Qwen'
@@ -55,6 +60,7 @@ export class Investigation {
       const [resource] = discover([{ resource: 'alpha', status: 'unknown' }])
       if (resource !== 'alpha') throw new Error('No proposal')
     }
+    if (this.ending) return
     this.proposed = true
     this.phase = 'proposal'
     this.emit('proposed')
@@ -63,11 +69,12 @@ export class Investigation {
   }
 
   async expire() {
-    if (this.busy) {
-      this.timer = setTimeout(() => this.expire(), 1000)
-      return
+    this.ending = true
+    await this.pending
+    if (this.phase !== 'finished') {
+      this.teardown ??= this.perform('finish')
+      await this.teardown
     }
-    if (this.phase !== 'finished') await this.act('finish', this.events.length, true)
   }
 
   async grant(alias) {
@@ -107,6 +114,16 @@ export class Investigation {
     if (result.reads) {
       worker.reads += result.reads
       this.emit('lookup', alias, admission)
+    }
+    if (result.disconnected) {
+      worker.identity = 'Unknown'
+      worker.execution = 'Unknown'
+      if (result.released) {
+        worker.releases++
+        this.emit('released', alias, result)
+      }
+      this.emit('disconnected', alias, { request: result.request })
+      throw new Error('Worker disconnected')
     }
     if (!result.released && result.reads) this.emit('blockedRelease', alias, result)
     if (result.reason === 'cancelled' && result.reads) this.terminal(alias, result.reason)
@@ -190,9 +207,14 @@ export class Investigation {
     this.terminal(alias, result.state)
   }
 
-  async act(action, seq, cleanup = false) {
-    if (this.busy || seq !== this.events.length ||
-        (!cleanup && !actions[this.phase]?.includes(action))) return false
+  act(action, seq) {
+    if (this.ending || this.busy || seq !== this.events.length ||
+        !actions[this.phase]?.includes(action)) return false
+    this.pending = this.perform(action)
+    return this.pending
+  }
+
+  async perform(action) {
     this.busy = true
     try {
       switch (action) {

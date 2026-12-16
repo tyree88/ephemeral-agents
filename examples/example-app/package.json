@@ -7,7 +7,7 @@
     "dev": "node server.mjs --dev",
     "build": "next build",
     "start": "node server.mjs",
-    "test": "node --test test/*.test.mjs",
+    "test": "node --test test/*.test.mjs && PYTHONPATH=../..:runtime python3 test/relay.py",
     "guided": "node guided.mjs",
     "browser": "playwright test",
     "postgres": "node --test test/postgres.mjs && PYTHONPATH=../..:runtime python3 test/attribution.py",

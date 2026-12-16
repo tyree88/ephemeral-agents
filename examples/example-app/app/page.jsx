@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, BookOpen, CircleHelp, CodeXml, GitFork, History, Play, RotateCcw, X } from 'lucide-react'
+import { ArrowRight, BookOpen, Cpu, CircleHelp, CodeXml, GitFork, History, Play, RotateCcw, X } from 'lucide-react'
 import Map, { Agent } from './map'
 import { useRun } from './use-run'
 
@@ -23,7 +23,7 @@ const steps = {
 }
 
 const labels = {
-  selected: 'Qwen selected the region tool', assessed: 'Qwen assessed the released region', inconclusive: 'Model decision unavailable',
+  disconnected: 'Worker disconnected', selected: 'Qwen selected the region tool', assessed: 'Qwen assessed the released region', inconclusive: 'Model decision unavailable',
   expired: 'Assignment expired', unavailable: 'Decision unavailable',
   proposed: 'Discovery proposed alpha for review', approved: 'Owner approved both reviews',
   declined: 'Owner declined. No workers started.', started: 'Worker started', bound: 'Identity verified',
@@ -91,7 +91,7 @@ export default function Home() {
   const upcoming = primary[0] === 'start'
   const live = upcoming ? provider.startsWith('Qwen') : latest?.mode === 'Qwen'
   const issue = events.find(e => e.kind === 'inconclusive')
-  const unresolved = Object.values(latest?.workers || {}).some(w => w.execution === 'Unknown')
+  const unresolved = phase === 'finished' && Object.values(latest?.workers || {}).some(w => w.execution === 'Unknown')
   const workers = Object.entries(latest?.workers || {})
   const log = events.filter(e => e.kind !== 'checkpoint')
   const counts = [
@@ -105,12 +105,20 @@ export default function Home() {
       <button className="help" onClick={() => choose('guide')}><CircleHelp size={18}/> How it works</button>
     </div></header>
     <main>
-      <div className="heading"><h1>Storage region review</h1><span className="badge"><BookOpen size={16}/> {live ? 'Live · Qwen' : 'Guided mode'}</span></div>
+      <div className="heading">
+        <h1>Storage region review</h1>
+        {upcoming ? <div className="modes" role="group" aria-label="Next investigation">
+          <button aria-pressed={!live} disabled={pending} onClick={() => setProvider('Synthetic')}><BookOpen size={16}/> Guided</button>
+          <button aria-pressed={live} disabled={pending} onClick={() => setProvider('Qwen')}><Cpu size={16}/> Live Qwen</button>
+        </div> : <span className="badge">{live ? <Cpu size={16}/> : <BookOpen size={16}/>} {live ? 'Live · Qwen' : 'Guided mode'}</span>}
+      </div>
       <div className="workspace">
         <section className="graph">
           <div className="statbar"><h3>Agent map</h3>{counts.map(([k, v]) => <span key={k}>{k} <b>{v}</b></span>)}</div>
           <Map event={latest} choose={choose}/>
-          <div className="foot"><span className="dot"/> {latest?.provider || 'Synthetic'} · Local fixture</div>
+          <div className="foot">
+            {latest ? <>{latest.mode} · {latest.provider} · Last observed state</> : 'Select a node to see what it does.'}
+          </div>
         </section>
         <aside>
           <section className="guide">
@@ -121,15 +129,19 @@ export default function Home() {
               <span>{w.finding === undefined ? w.permission : w.finding ? 'Matches east' : 'Outside east'} · {w.reads} {w.reads === 1 ? 'read' : 'reads'}</span>
             </button>)}
             {error && <p role="alert">{error}</p>}
-            {primary[0] === 'start' && <label className="source">Data source
-              <select value={provider} onChange={e => setProvider(e.target.value)}>
-                <option value="Synthetic">In memory</option>
-                <option value="PostgreSQL">PostgreSQL · Docker</option>
-                <option value="Qwen">Live Qwen · PostgreSQL</option>
-                <option value="QwenChanged">Live Qwen · changed row</option>
+            {primary[0] === 'start' && <label className="source">{live ? 'Test data' : 'Data source'}
+              <select disabled={pending} value={provider} onChange={e => setProvider(e.target.value)}>
+                {live ? <>
+                  <option value="Qwen">Original row</option>
+                  <option value="QwenChanged">Changed row</option>
+                </> : <>
+                  <option value="Synthetic">In memory</option>
+                  <option value="PostgreSQL">PostgreSQL · Docker</option>
+                </>}
               </select>
             </label>}
-            {upcoming && live && <p className="hint">Uses local Qwen, llama-server and Docker. The model proposes the review, selects the tool and assesses the result. You control approval.</p>}
+            {upcoming && !live && <p className="hint">Real worker processes follow a fixed script. No model or API key needed.</p>}
+            {upcoming && live && <p className="hint">Requires local Qwen, llama-server and PostgreSQL in Docker. The model proposes the review, selects the tool and assesses the result. You control approval.</p>}
             <div className="actions"><button className="primary" disabled={busy} onClick={() => act(primary[0], provider)}>
               {phase === 'idle' ? <Play size={16} fill="currentColor"/> : phase === 'finished' ? <RotateCcw size={16}/> : <ArrowRight size={18}/>}
               {pending && !error ? 'Waiting for host…' : primary[1]}</button>

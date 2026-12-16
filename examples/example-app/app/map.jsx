@@ -20,7 +20,7 @@ function MapNode({ data }) {
   const { id, title, subtitle, muted, choose } = data
   return <>
     <Handle type="target" position={Position.Top} />
-    <button className={'mapNode ' + id + (muted ? ' muted' : '')} onClick={() => choose(id)}>
+    <button data-state={subtitle} className={'mapNode ' + id + (muted ? ' muted' : '')} onClick={() => choose(id)}>
       {id === 'tool' ? <ShieldCheck size={28}/> : id === 'db' ? <Database size={26}/> : <Agent id={id}/>}
       <span><strong>{title}</strong><small>{subtitle}</small></span>
     </button>
@@ -51,8 +51,9 @@ function Canvas({ event, choose, narrow }) {
     const [source, target] = id.split(':')
     const active = source === 'lead' ? workers[target] : source === 'tool'
       ? Object.values(workers).some(w => w.reads) : workers[source]?.reads
+    const blocked = ['Revoked', 'Expired', 'Unconfirmed'].includes(workers[source]?.permission)
     return { id, source, target, type: 'smoothstep', style: {
-      stroke: active ? '#197c69' : '#8faba8', strokeDasharray: active ? '' : '5 5', strokeWidth: 2,
+      stroke: blocked ? '#b63853' : active ? '#197c69' : '#8faba8', strokeDasharray: active && !blocked ? '' : '5 5', strokeWidth: 2,
     } }
   })
   return <>

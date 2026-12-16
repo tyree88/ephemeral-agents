@@ -67,10 +67,21 @@ export async function openHost({ postgres = false, live = false, north = false }
     },
     async read(alias, key, resource, checkpoint) {
       const worker = workers.get(alias)
-      const [claim, effects] = await Promise.all([
+      const [answer, observation] = await Promise.allSettled([
         worker.turn(live ? { resource, live: true } : { resource }), command('read', { alias, key, checkpoint }),
       ])
-      return { ...effects, ...claim }
+      if (observation.status === 'rejected') throw observation.reason
+      const effects = observation.value
+      if (effects.rejected) throw new Error('Host refused turn')
+      if (answer.status === 'rejected') return { ...effects, disconnected: true }
+      // Only the host can report reads, release, denial and request identity.
+      if (effects.inference || effects.disconnected) return effects
+      if (!effects.released) return { ...effects, denied: true }
+      const claim = answer.value
+      if (typeof claim?.matchesEast !== 'boolean' || Object.keys(claim).length !== 1) {
+        return { ...effects, inference: 'invalid_reply' }
+      }
+      return { ...effects, matchesEast: claim.matchesEast }
     },
     async stop(alias) {
       const [code] = await workers.get(alias).stop()

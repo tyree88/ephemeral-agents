@@ -100,3 +100,33 @@ test('missing weights never fall back to scripted discovery', async () => {
     else process.env.EA_MODEL = prior
   }
 })
+
+test('shutdown waits for startup and closes the late host exactly once', async () => {
+  const run = new Investigation()
+  let closes = 0
+  const started = Promise.withResolvers()
+  run.prepare = async () => {
+    await started.promise
+    run.host = { async close() { closes++ } }
+  }
+  const startup = run.begin()
+  const shutdown = Promise.all([run.expire(), run.expire()])
+  started.resolve()
+  await startup
+  await shutdown
+  assert.equal(closes, 1)
+  assert.equal(run.phase, 'finished')
+  assert.equal(run.events.filter(e => e.phase === 'finished').length, 1)
+})
+
+test('shutdown awaits an in-flight turn before confirming exit', async () => {
+  const run = new Investigation()
+  await run.begin()
+  await run.act('approve', 1)
+  const work = run.act('read', run.events.length)
+  await run.expire()
+  await work
+  assert.equal(run.workers.a.execution, 'Exited')
+  assert.equal(run.workers.b.execution, 'Exited')
+  assert.equal(run.events.at(-1).phase, 'finished')
+})

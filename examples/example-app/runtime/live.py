@@ -1,6 +1,7 @@
 """Opt-in local inference. Prompts and model paths stay on the host."""
 
 import hashlib
+import json
 import os
 from pathlib import Path
 
@@ -38,3 +39,15 @@ def reason(error):
     if "missing tool call" in str(error):
         return "invalid_selection"
     return "invalid_reply"
+
+def assess(session, channel, receive, region):
+    if receive(channel) != {"compare": region}:
+        raise ValueError("Unexpected assessment request")
+    try:
+        claim = session.compare(region, "east")
+        if claim != (region == "east"):
+            raise ModelError("Unsupported assessment")
+        channel.sendall(json.dumps({"matchesEast": claim}).encode() + b"\n")
+    except ModelError as error:
+        channel.sendall(b'{"inconclusive":true}\n')
+        return reason(error)

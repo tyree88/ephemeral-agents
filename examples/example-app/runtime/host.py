@@ -136,23 +136,22 @@ class Host:
         admitted = event["phase"] == "release"
         reads = (self.storage.reconcile(alias, event["request_id"], admitted) if self.storage
                  else len(self.reads) - before)
-        channel.sendall(json.dumps(result).encode() + b"\n")
-        effects = {"reads": reads, "released": "region" in result,
+        effects = {"reads": reads, "released": False,
                    "reason": event["reason"], "request": event["request_id"]}
-        if "region" in result:
-            expected = result["region"] == "east"
-            if self.port:
-                if self.receive(channel) != {"compare": result["region"]}:
-                    raise ValueError
-                try:
-                    claim = session.compare(result["region"], "east")
-                    if claim != expected:
-                        raise live.ModelError("Unsupported assessment")
-                    channel.sendall(json.dumps({"matchesEast": claim}).encode() + b"\n")
-                except live.ModelError as error:
-                    channel.sendall(b'{"inconclusive":true}\n')
-                    return dict(effects, inference=live.reason(error))
-            self.evidence[alias, key] = (event["request_id"], expected)
+        # A transport failure must not erase a confirmed provider read.
+        try:
+            channel.sendall(json.dumps(result).encode() + b"\n")
+            if "region" in result:
+                effects["released"] = True
+                expected = result["region"] == "east"
+                if self.port:
+                    failure = live.assess(session, channel, self.receive, result["region"])
+                    if failure:
+                        return dict(effects, inference=failure)
+                self.evidence[alias, key] = (event["request_id"], expected)
+        except (ValueError, OSError):
+            channel.close()
+            return dict(effects, disconnected=True)
         return effects
 
     def publish(self, alias, key, claim, request):
