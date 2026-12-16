@@ -1,84 +1,96 @@
 # Ephemeral Agents
 
-**Task-scoped authorization for AI agents.** Give an existing agent access to a specific resource for one task. Revoke that access while the agent keeps running.
+**Task-scoped authorization for AI agents.** Give an agent access to one resource for one task, and revoke it while the agent keeps running.
 
-Your application chooses how to build, run and coordinate agents. Ephemeral Agents verifies who is calling and decides whether the requested action is still authorized. The tool that controls access to the resource enforces that decision.
+Ephemeral Agents is a **local reference implementation and interactive lab** (not a hosted service or packaged SDK). It enforces live task permissions at the **tool**—the gatekeeper between an AI agent and a database or storage bucket.
 
-**Local reference implementation.** [Product requirements](PRD.md) · [Architecture](ARD.md) · [Implementation spec](SPEC.md) · [Build plan](BUILD_PLAN.md).
+[Product requirements](PRD.md) · [Architecture](ARD.md) · [Implementation spec](SPEC.md) · [Build plan](BUILD_PLAN.md)
 
-## Why this exists
+![Playground showing Agent A revoked with zero new reads while Agent B completes its read](docs/playground-comparison.png)
 
-A storage agent runs all day. At 9:00, an operator gives it five minutes to review the configuration of bucket `alpha`. At 9:02, the operator cancels the review. The agent still has an authenticated session, and its access token is valid until 9:05.
+*Playground view: **Agent A** was revoked mid-run and blocked from reading storage; **Agent B** kept its own approval and delivered a finding.*
 
-**What happens if it tries to read `alpha` again at 9:03?**
+---
 
-A tool that checks only the token signature and expiry could still allow the read. A tool that checks the current assignment can deny it immediately after cancellation is confirmed. Another agent with its own approval for the same bucket can keep working.
+## The problem & how it works
 
-The agent can stay online for days while each assignment grants access for minutes.
+A standard access token is like a timed badge: once issued, it stays valid until it expires.
 
-## Try the Ephemeral Agents Playground
+- **9:00** — An operator gives an agent 5 minutes to inspect bucket `alpha` (token valid until 9:05).
+- **9:02** — The operator cancels the task, while the agent stays online.
+- **9:03** — If the tool only checks the badge signature and expiry, the read still succeeds. With Ephemeral Agents, the tool checks the **live assignment** and denies `alpha` immediately—while another agent with its own approval keeps working.
 
-From `examples/example-app`, run `npm ci` and `npm run dev` with Node 26 and Python 3.12 on macOS or Linux. Open [the local Playground](http://127.0.0.1:3100). Choose **Start investigation**, approve both specialists and run both checks. Revoke A, retry and inspect each agent. A remains verified but loses access. B returns a finding. Approve A again to see the same worker resume.
+```mermaid
+sequenceDiagram
+    participant Owner
+    participant Agent as Agent A
+    participant Tool as Protected Tool
+    participant Auth as Authority
+    participant Store as Storage (alpha)
 
-![A local owner approves two independent Node workers. The Python host verifies the peer and the tool checks each read before release. The live map receives redacted observations.](docs/playground.svg)
+    Owner->>Auth: Approve Agent A for alpha (5 min)
+    Auth-->>Agent: Opaque handle (not a password)
 
-Use **Example** to switch between storage region review, release readiness and order fulfillment. Try revoking the stock agent while the pickup agent continues. The two new examples use guided workers and in-memory data.
+    Note over Agent,Store: 9:01 — Task active
+    Agent->>Tool: Read alpha (handle)
+    Tool->>Auth: Check #1: Caller + handle + scope active?
+    Auth-->>Tool: Allow
+    Tool->>Store: Read metadata
+    Store-->>Tool: Region = east
+    Tool->>Auth: Check #2: Still active for this recipient?
+    Auth-->>Tool: Allow
+    Tool-->>Agent: Return region
 
-The diagram shows the Docker PostgreSQL option for storage review. Guided mode starts with synthetic in-memory storage and real worker processes. Choose **Live Qwen** to have a local model propose the investigation, select the tool and assess released evidence. [Walkthrough, developer checks and limits](examples/example-app/README.md).
+    Note over Owner,Auth: 9:02 — Owner cancels assignment
+    Owner->>Auth: Cancel Agent A's assignment
 
-## Bring your own agent
-
-[Run the integration contract check](docs/bring-your-own-agent.md) with an already running worker. Verify zero provider reads before approval and one filtered read afterward. The check uses a local test process and synthetic storage.
-
-## Delegate a review without giving discovery read access
-
-Run `python3 -m examples.delegation.demo` from the repository root on Unix with Python 3.12. A list-only agent proposes two resources. The owner rejects beta and approves two independent reviews of alpha. Cancel A while both processes are running. A makes **zero reads**. B makes **one read** and returns a boolean to the designated reviewer.
-
-![Discovery proposes work. An owner approves a single worker. The host checks the live assignment before reading, releasing the region and publishing the finding.](docs/delegation.svg)
-
-Red marks the owner decision and live assignment. Green shows how the host relays requests between the specialist and protected tool. Only the tool reads the purple data source. A cancellation can still stop publication after the worker has computed its finding.
-
-[Run the example and inspect the negative controls](examples/delegation/README.md) · [Optional A2A follow-up](https://github.com/tyree88/ephemeral-agents/issues/20)
-
-## Run model-driven discovery and delegation
-
-[Set up local Qwen](examples/delegation/EVALUATION.md) and run `python3 -m examples.delegation.live --phase 3`. Discovery votes on which synthetic resources need review. A scripted owner independently approves alpha and denies beta. A fresh specialist chooses a tool and classifies the observed region. The host checks the claim against that lookup before publication.
-
-![An approved networkless specialist uses a trusted relay to reach local Qwen. Only the protected tool reads PostgreSQL. The host publishes a verified finding after completion.](docs/model.svg)
-
-Red marks access decisions. Both green model roles use one local server with separate messages. The specialist has no network route. Cancelling during the final model request can still prevent delivery to the reviewer.
-
-## Try it with a real agent and PostgreSQL
-
-[Developer quickstart](examples/postgres/README.md) · [Live model trace](examples/postgres/README.md#observed-live-run) · [Integration tests](examples/postgres/test_postgres.py)
-
-With Python 3.12 and Docker running Linux containers, run the direct checks from the repository root. They start a private PostgreSQL fixture, test access from isolated workers and remove the fixture.
-
-```sh
-examples/postgres/run.sh
+    Note over Agent,Store: 9:03 — Agent A stays online and retries
+    Agent->>Tool: Read alpha (handle)
+    Tool->>Auth: Check #1: Active?
+    Auth-->>Tool: Deny (cancelled)
+    Tool-->>Agent: Denied (0 storage reads)
 ```
 
-For the live walkthrough, [set up llama-server and Qwen](examples/postgres/README.md#run-the-agent), then run `examples/postgres/demo.sh`. Approve a read, change the row and cancel access. Watch PostgreSQL count zero new lookups for the cancelled worker while its peer still sees the updated region.
+**Three rules behind the flow:**
 
-![A networkless worker uses the host relay for local inference. The tool verifies the worker and assignment, reads through a restricted PostgreSQL view and checks again before releasing the region.](docs/postgres.svg)
+1. **Prompt names prove nothing.** The host verifies caller identity via a trusted channel (pipe, Unix socket, or platform identity), never a name claimed by an LLM.
+2. **Handles aren't bearer passwords.** An opaque task handle binds one verified agent, operation, resource, and deadline (`1–300` s locally). Copying it to another worker grants zero reads.
+3. **Check twice at the tool.** Check *before* calling storage (`0` reads if cancelled), and check *again* before returning the result (so a mid-read cancellation withholds data)—independent of agent framework or cloud provider.
 
-**Follow the green path.** The model chooses a resource. The trusted host supplies the handle and operation. The tool checks the live assignment before the query and again before releasing the region. Only the reader connects to PostgreSQL for lookups. The operator separately seeds, updates and measures the fixture.
+---
 
-## Run the offline check
+## Try it in 60 seconds
 
-With Python 3.12, run the same command as [CI](.github/workflows/offline.yml) from the repository root.
+### 1. Visual Playground (Node 26 + Python 3.12 on macOS/Linux)
+
+```sh
+cd examples/example-app
+npm ci
+npm run dev
+```
+
+1. Open [the local Playground](http://127.0.0.1:3100) and click **Start investigation** (launches two independent workers, **Agent A** and **Agent B**, against the same resource).
+2. Approve both agents and run both checks.
+3. **Revoke A**, retry both checks, and watch **A** get denied (`0` new reads) while **B** completes.
+4. Click **Reapprove A** to see the same running worker resume with a fresh assignment.
+
+Switch **Example** between **storage region review**, **release readiness**, and **order fulfillment**, or toggle Docker PostgreSQL and **Live Qwen** (local LLM). See [Walkthrough & limits](examples/example-app/README.md) and the [Playground architecture diagram](docs/playground.svg).
+
+### 2. Zero-dependency offline check (Python 3.12 only)
+
+Run the same 2-second check as [CI](.github/workflows/offline.yml) from the repository root (no network, Docker, database, or AI model needed):
 
 ```sh
 python3 -m unittest discover -s tests -v
 ```
 
-The tests start two local processes, use a simulated clock and count calls to a synthetic storage provider. They need no network, cloud account, container engine, model or installed dependencies. The trusted host binds each worker to its own private channel. The owner and permissions are fixtures.
+To read the core implementation, start with [the example approval](tests/approval.example.json), then [the tool](authorization.py) and [the acceptance tests](tests/test_authorization.py).
 
-Start with [the example approval](tests/approval.example.json), then follow [the tool](authorization.py) and [the acceptance tests](tests/test_authorization.py). The local tool only returns the region to the assigned worker. It accepts lowercase identifiers and integer durations from 1 to 300 seconds.
+---
 
 ## What cancellation changes
 
-This redacted trace comes from [the cancellation test](tests/test_authorization.py#L179-L225). Both workers stay online. The operator approves three assignments for `metadata.read` on `alpha` at time zero. Each lasts up to 300 seconds. The local example uses opaque handles and a simulated clock. It needs no OAuth issuer.
+Redacted trace from [the cancellation test](tests/test_authorization.py#L179-L225) (two online workers, simulated clock, `metadata.read` on `alpha`, 300 s limit, no OAuth issuer required):
 
 | Elapsed | Caller | Assignment | Decision | New provider calls |
 | ---: | --- | --- | --- | ---: |
@@ -88,72 +100,62 @@ This redacted trace comes from [the cancellation test](tests/test_authorization.
 | 120 s | Worker B | 2 | Allow read and release | 1 |
 | 120 s | Worker A | 3 | Allow read and release | 1 |
 
-The table replaces random audit references with numbers and groups invocation and release by request ID. The same ID connects a decision to the provider call. Handles, raw messages and provider payloads stay out of the audit log.
+Checking only approval-time permissions makes **`1, 1, 1, 1`** calls across those four attempts; checking live assignments makes **`1, 0, 1, 1`**. The [in-flight test](tests/test_authorization.py#L226-L251) pauses mid-read to prove a second check withholds the result after cancellation, the [scope test](tests/test_authorization.py#L105-L117) verifies swapping `beta` for `alpha` adds `0` calls, and audit logs link decisions to provider calls by request ID without storing handles or payloads.
 
-**Why check twice?** Cancellation before admission stops the call. Cancellation during a read can still prevent delivery. The [in-flight test](tests/test_authorization.py#L226-L251) pauses the provider, cancels the assignment and verifies that one call occurred and no result escaped.
+---
 
-With the test-only snapshot of permissions at approval time, the four reads make `1, 1, 1, 1` calls. Checking current state changes that to `1, 0, 1, 1`. The [scope test](tests/test_authorization.py#L105-L117) separately verifies that substituting `beta` for `alpha` adds zero calls.
+## Examples & labs
 
-## How the local tool works
+| Example | What it proves | Needs | Run / Guide |
+| --- | --- | --- | --- |
+| **Bring your own agent** | Existing worker makes `0` reads before approval and `1` filtered read after | Python 3.12 | [Contract check](docs/bring-your-own-agent.md) |
+| **Delegated review** | List-only discovery proposes `alpha` & `beta`; owner approves only `alpha` for specialists | Python 3.12 (Unix) | `python3 -m examples.delegation.demo` · [Guide](examples/delegation/README.md) · [Diagram](docs/delegation.svg) · [A2A follow-up](https://github.com/tyree88/ephemeral-agents/issues/20) |
+| **Model-driven delegation** | Local Qwen proposes targets; networkless specialist uses host relay before verified publish | Python 3.12, Docker, Qwen | `python3 -m examples.delegation.live --phase 3` · [Evaluation](examples/delegation/EVALUATION.md) · [Diagram](docs/model.svg) |
+| **Real PostgreSQL fixture** | Restricted SQL view counts `0` lookups after cancel while peer sees updated row | Python 3.12, Docker (opt. Qwen) | `examples/postgres/run.sh` / `examples/postgres/demo.sh` · [Quickstart](examples/postgres/README.md) · [Live trace](examples/postgres/README.md#observed-live-run) · [Qwen setup](examples/postgres/README.md#run-the-agent) · [Tests](examples/postgres/test_postgres.py) · [Diagram](docs/postgres.svg) |
+| **Docker container workers** | Same 16 core policy tests across isolated Linux containers | Python 3.12, Docker | `python3 -m unittest discover -s tests -p docker_suite.py -v` · [Suite](tests/docker_suite.py) |
+| **SPIFFE/SPIRE identity lab** | Certificate renewal keeps scope (`299 s`), while replacement workers are denied (`0` reads) | Docker (Linux) | `./lab/run.sh` · [Lab guide](lab/README.md) · [Lifecycle tests](lab/spire_cases.py) |
+
+---
+
+## Deep dive
+
+<details>
+<summary><b>Architecture & runtime comparison (Python vs. Docker vs. SPIFFE/SPIRE)</b></summary>
+
+All three launchers run **16 shared tests** against [the same approval](tests/approval.example.json), synthetic inventory, and [policy](authorization.py).
 
 ![Three worker launchers use one metadata tool. SPIRE issues identities on the optional TLS path. The tool checks the host binding and the live assignment before reading storage and before returning the region.](docs/offline.svg)
-
-The **amber** SPIRE path adds mutual TLS. All paths reach the **green** tool, which checks the **blue** host binding and **red** assignment authority twice, before reading and before releasing the region. The host owns the worker alias. The owner approves its scope.
-
-### Optional SPIFFE/SPIRE lab
-
-With Docker running Linux containers, run `./lab/run.sh` from the repository root. Allow time for image downloads, registration and real certificate rotation. See the [lab guide](lab/README.md) for setup, privileges and teardown.
-
-**Can a replacement use a previous worker’s approval?** The lab gives it the same SPIFFE ID and a fresh execution binding. The old handle is denied with zero new provider calls. A new approval succeeds. When the original process instead renews its X.509-SVID and reconnects, its active assignment still works at second 299 and expires at 300. Cancelled access stays closed. [Lifecycle tests](lab/spire_cases.py)
-
-The certificate clock is real. Assignment time is simulated. The lab trusts a single host, its private sockets and Unix user assignments. It does not demonstrate remote process identity across hosts.
-
-### Repeat the checks with Docker
-
-Use Python 3.12 on a Unix host with a running Docker engine configured for Linux containers. Docker may download the pinned BusyBox image on first use. From the repository root, run
-
-```sh
-python3 -m unittest discover -s tests -p docker_suite.py -v
-```
-
-All three launchers run **16 shared tests** against [the same approval](tests/approval.example.json), synthetic inventory and [policy](authorization.py). The host runs the tool and the workers relay test messages.
 
 | Check | Python processes | Docker containers | SPIRE lab |
 | --- | --- | --- | --- |
 | Tests passed locally | 17 including binding | 17 including exit | 24 including TLS and lifecycle |
 | Caller proof | Pipe and live child | Stream and live container ID | Mutual TLS, private socket and live child |
-| B presents A’s handle | Deny, zero reads | Deny, zero reads | Deny, zero reads |
-| Fresh approval on fixed inventory | Only beta | Only beta | Only beta |
+| B presents A's handle | Deny, zero reads | Deny, zero reads | Deny, zero reads |
+| Fresh approval on fixed inventory | Only `beta` | Only `beta` | Only `beta` |
 | Calls across cancellation | `1, 0, 1, 1` | `1, 0, 1, 1` | `1, 0, 1, 1` |
 
-To try another launcher, reuse [AuthorizationCases](tests/test_authorization.py) with a host-side adapter like [DockerWorker](workers.py). Supply distinct instance IDs and private channels, verify channel ownership and liveness, relay requests and results, and clean up the pair. Keep runtime decisions outside the policy.
+- **SPIFFE/SPIRE lifecycle**: Even with the same cryptographic SPIFFE ID, a replacement worker gets a fresh execution binding and is denied with zero new reads until approved. When the *original* process renews its `X.509-SVID` over mutual TLS, its active assignment keeps working at second 299 and expires at 300. The certificate clock is real while assignment time is simulated, trusting a single host, private sockets, and Unix user assignments (not cross-host identity).
+- **Adding another launcher**: Reuse [AuthorizationCases](tests/test_authorization.py) with a host-side adapter like [DockerWorker](workers.py). Supply distinct instance IDs and private channels, verify channel ownership and liveness, relay requests and results, and keep runtime decisions outside the policy.
 
-### Pitfalls across runtimes
+</details>
 
-- **A container ID alone proves too little.** The host attaches to the container it created and checks its running state on each decision. This costs an extra Docker inspection per check and assumes a trusted daemon. The containers have no network or Docker socket. This exercise leaves the policy on the same host.
-- **A denial can get lost during delivery.** When we stopped a container mid-read, sending a denial down its closed stream raised `BrokenPipeError`. The Docker adapter now relays only authorized results. The [exit test](tests/docker_suite.py) checks that the host still sees the denial.
-- **A mock can skip the behavior under test.** The recipient test now removes the active binding during a read. Both adapters have to verify the channel again before release. Outages remain simulated.
+<details>
+<summary><b>Threat model & trust boundaries</b></summary>
 
-### Integrating an existing agent
+- **The tool must control the access path.** If an agent can call the backend provider directly with broader credentials, it can bypass the tool. The synthetic provider accepts reads of either bucket; in a real deployment, the tool holds that standing privilege even after an assignment expires, so compromising the tool could expose both buckets.
+- **Identity assurance depends on the deployment.** A shared host identity cannot distinguish two workers on its own. The host owns the channel mapping, operator identity, permissions, and clock; a copied handle or claimed worker name cannot replace the assigned channel. The host provides no sandbox for hostile code.
+- **Cancellation governs future decisions.** An operation already admitted may finish, and revocation cannot recover data already returned. The post-read release check withholds a result if the assignment closed or the recipient changed.
+- **State lives in memory.** A verifier or authority outage fails closed and denies access. Restarting the authority invalidates all handles and loses retry history and audit events.
+- **Audit records need both identities.** A provider may see only the tool's service account, so the application must connect each provider operation to the verified agent and assignment that authorized it.
 
-1. **Establish identity.** Configure a trusted way to verify the caller. A local launcher might bind a private channel to a worker process. A hosted service might validate a platform-issued identity. An agent name supplied in a prompt proves nothing.
-2. **Approve an assignment.** A trusted owner specifies the agent, operation, resource, expiration and who may receive the result. The agent gets an opaque handle that refers to this assignment. Possession of the handle alone grants no access.
-3. **Check each operation.** The protected tool supplies the verified caller, task handle, actual operation and resource to the service. If the assignment is inactive, the caller doesn't match or the tool cannot obtain a current decision, the tool denies the request.
-4. **End access.** Completion, cancellation or expiry closes the assignment. Check again before releasing a result. Record the decision and reason without logging credentials, prompts or resource contents.
+</details>
 
-The agent can be a long-running assistant, a queue worker or a specialist created on demand. The integration point is the tool or API that performs the action. A framework, messaging protocol or cloud provider should be replaceable without changing the authorization rules.
+<details>
+<summary><b>Verification status & runtime pitfalls</b></summary>
 
-## Threat model and trust boundaries
+### What has been verified
 
-- **The tool must control the access path.** If an agent can call the provider directly with broader credentials, it can bypass the tool. The synthetic provider accepts reads of either bucket. In a deployment the tool would retain that standing privilege even after an assignment expired. Compromising the tool could expose both buckets.
-- **Identity assurance depends on the deployment.** A shared host identity cannot distinguish two workers by itself. The host owns the channel mapping, operator identity, permissions and clock. A copied handle or a claimed worker name cannot replace the assigned channel. The host provides no sandbox for hostile code.
-- **Cancellation governs future decisions.** An operation already admitted may finish. Revocation cannot recover data already returned. The release check withholds a result if the assignment has closed or the recipient has changed.
-- **State lives in memory.** A verifier or authority outage denies access. Restarting the authority invalidates all handles and loses retry history and audit events.
-- **Audit records need both identities.** A provider may see only the tool's account. The application must connect each provider operation to the verified agent and assignment that authorized it.
-
-## What has been verified
-
-[All nine acceptance scenarios](SPEC.md#testing-decisions) run on all three launchers. [GitHub Actions](https://github.com/tyree88/ephemeral-agents/actions/workflows/offline.yml) runs separate offline and PostgreSQL jobs. The three-launcher comparison uses synthetic storage. The PostgreSQL example uses real database queries over synthetic rows. The live model, Docker comparison and SPIRE lab run locally.
+[All nine acceptance scenarios](SPEC.md#testing-decisions) run on all three local launchers. [GitHub Actions](https://github.com/tyree88/ephemeral-agents/actions/workflows/offline.yml) runs separate offline and PostgreSQL jobs. Environments remain distinct: the three-launcher comparison uses synthetic storage, the PostgreSQL CI job runs direct checks over synthetic rows, and the live model, Docker comparison, and SPIRE lab run locally.
 
 | Progress | Work | Evidence or next decision |
 | --- | --- | --- |
@@ -166,11 +168,22 @@ The agent can be a long-running assistant, a queue worker or a specialist create
 | 🟩 Verified locally | [Dynamic delegation](https://github.com/tyree88/ephemeral-agents/milestone/3) | Dynamic workers, fixed program, independent approvals and measured PostgreSQL reads |
 | 🟩 Verified locally | [Model-driven delegation](examples/delegation/EVALUATION.md) | Qwen discovery and specialist decisions, compared with fixed controls |
 
-[GKE workload identity](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/workload-identity) and the [OAuth Workload Authorization Grant draft](https://datatracker.ietf.org/doc/html/draft-carleton-workload-authz-grant-02) are optional experiments. A2A, cloud identities and OAuth token exchange remain untested.
+[GKE workload identity](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/workload-identity) and the [OAuth Workload Authorization Grant draft](https://datatracker.ietf.org/doc/html/draft-carleton-workload-authz-grant-02) are optional experiments. A2A (Agent-to-Agent protocol), cloud identities, and OAuth token exchange remain untested.
 
-## Design influences and traceability
+### Runtime pitfalls
 
-Each source links to the code, documentation or specification that informed a design decision. The task IDs link to the planned checks in the [build plan](BUILD_PLAN.md). The build plan links each check to its implementation status. The GKE and WAG checks belong to optional examples.
+- **A container ID alone proves too little.** The host attaches to the container it created and checks its running state on each decision, costing an extra Docker inspection per check and assuming a trusted daemon. Containers have no network or Docker socket, and this exercise leaves the policy on the same host.
+- **A denial can get lost during delivery.** Stopping a container mid-read caused `BrokenPipeError` when writing a denial to its closed stream. The Docker adapter now relays only authorized results, and the [exit test](tests/docker_suite.py) checks that the host still sees the denial.
+- **A mock can skip the behavior under test.** The recipient test now removes the active binding during a read so both adapters must re-verify the channel before release. Outages remain simulated.
+
+See [PITFALLS.md](PITFALLS.md) for the full engineering failure-mode log.
+
+</details>
+
+<details>
+<summary><b>Design influences & traceability</b></summary>
+
+Each source links to the code, documentation, or specification that informed a design decision. Task IDs link to the planned checks in the [build plan](BUILD_PLAN.md); GKE and WAG checks belong to optional examples.
 
 | Source | Idea we drew from it | How we plan to apply it | Checks |
 | --- | --- | --- | --- |
@@ -181,6 +194,8 @@ Each source links to the code, documentation or specification that informed a de
 | [Agent Credential Broker][Agent Credential Broker] | Kubernetes TokenReview provides audience and workload evidence. | In the GKE example, require a verified pod UID and match it to the Job and assignment. | [G4](BUILD_PLAN.md#g--optional-gke-deployment) |
 | [Claude Managed Agents][Claude Managed Agents] | An agent identity can span multiple sessions. | Test assignment cancellation independently of token expiry in the optional grant flow. | [C5](BUILD_PLAN.md#c--optional-wag-experiment), [C6](BUILD_PLAN.md#c--optional-wag-experiment) |
 | [OAuth WAG draft 02][WAG draft 02] | A workload can request access under its own identity. | In the optional exchange, distinguish the signed grant from the API access token. Reject both paths after cancellation. | [C2](BUILD_PLAN.md#c--optional-wag-experiment), [C5](BUILD_PLAN.md#c--optional-wag-experiment) |
+
+</details>
 
 [Agent Principal Profiles]: https://github.com/mcguinness/agent-principal-profiles/blob/dd2124ca5acc0d708003cfc95ff6de4bb518c619/README.md#L158-L165
 [task credential]: https://github.com/gke-labs/kube-agents/blob/ec96d6ecb42ceb25bde63f2f4d7f646c311d884d/a2a/taskcred/taskcred.go#L1-L24
