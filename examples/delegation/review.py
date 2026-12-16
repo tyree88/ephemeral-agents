@@ -140,3 +140,28 @@ class Execution:
         return self.tool.invoke(self.worker.channel, {
             "handle": self.review._handle, "action": "metadata.read", **args,
         })
+
+    def assess(self):
+        result = self.read()
+        reply = self.worker.exchange(result)
+        if (type(reply) is not dict or set(reply) != {"matches_east"}
+                or type(reply["matches_east"]) is not bool):
+            raise PermissionError("Invalid finding")
+        return Finding(**reply)
+
+    def deliver(self, recipient):
+        if recipient != self.review.recipient:
+            raise PermissionError("Wrong recipient")
+        finding = self.assess()
+        if self.tool.verify(self.worker.channel) != self.review.alias:
+            raise PermissionError("Worker exited")
+        # Completing the assignment is the local publication decision. It races
+        # cancellation under the same authority lock and checks the deadline.
+        if self.review.authority.close("owner", self.review._handle, "completed") != "completed":
+            raise PermissionError("Publication denied")
+        return finding
+
+
+@dataclass(frozen=True)
+class Finding:
+    matches_east: bool

@@ -2,7 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 import unittest
 
-from examples.delegation.review import Commissioner, Proposal, Specialist, discover
+from examples.delegation.review import Commissioner, Finding, Proposal, Specialist, discover
 from scenario import Scenario
 
 
@@ -127,3 +127,36 @@ class LaunchTests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 run.read()
         self.assertEqual(self.lab.calls, [])
+
+    def test_recipient(self):
+        for actor in ("discovery", "owner", None):
+            with self.assertRaises(PermissionError), self.approve(str(actor).lower()).start(
+                    "owner", self.lab.metadata) as run:
+                run.deliver(actor)
+        self.assertFalse(self.lab.calls)
+        with self.review.start("owner", self.lab.metadata) as run:
+            self.assertEqual(run.deliver("reviewer"), Finding(True))
+            with self.assertRaises(PermissionError):
+                run.deliver("reviewer")
+        self.assertEqual(len(self.lab.calls), 1)
+        self.assertIsNotNone(run.worker.process.poll())
+        self.assertEqual(self.review.cancel("owner"), "completed")
+
+    def test_reject_malformed_finding(self):
+        for i, bad in enumerate([True, {}, {"matches_east": 1}, {"matches_east": "x" * 1024},
+                                 {"matches_east": True, "region": "east"}]):
+            with self.assertRaises(PermissionError), self.approve(str(i)).start(
+                    "owner", self.lab.metadata) as run:
+                messages = []
+
+                def exchange(message):
+                    messages.append(message)
+                    return message if "resource" in message else bad
+
+                run.worker.exchange = exchange
+                run.deliver("reviewer")
+            self.assertEqual(messages, [{"resource": "alpha"}, {"region": "east"}])
+            self.assertIsNotNone(run.worker.process.poll())
+            trace = str(run.review.authority.events)
+            self.assertNotIn(run.review._handle, trace)
+            self.assertNotIn("private", trace)
