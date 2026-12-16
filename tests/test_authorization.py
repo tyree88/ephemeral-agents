@@ -2,7 +2,7 @@ import json
 import unittest
 from pathlib import Path
 
-from authorization import Authority, Request
+from authorization import Authority, MetadataTool, Request
 from scenario import Scenario
 
 
@@ -47,6 +47,8 @@ class AuthorizationTests(unittest.TestCase):
             ("backup", self.a, "alpha"),
         }
         self.auth = Authority(self.permissions, self.lab.clock)
+        self.channels = {1: self.a, 2: self.b}
+        self.tool = MetadataTool(self.auth, self.channels.get, self.lab.metadata)
 
     def test_approval_requires_owner_scope(self):
         for owner, change in [
@@ -67,3 +69,28 @@ class AuthorizationTests(unittest.TestCase):
             self.auth.approve(self.owner, **beta)
         other = self.auth.approve(self.owner, **dict(beta, request_key="second"))
         self.assertNotEqual(first, other)
+
+    def approval(self, **changes):
+        return self.auth.approve(self.owner, **{**EXAMPLE, **changes})
+
+    def read(self, handle, channel=1, **changes):
+        message = dict(handle=handle, action="metadata.read", resource="alpha")
+        message.update(changes)
+        return self.tool.invoke(channel, message)
+
+    def denied(self, *args, **kwargs):
+        before = len(self.lab.calls)
+        with self.assertRaises(PermissionError):
+            self.read(*args, **kwargs)
+        self.assertEqual(len(self.lab.calls), before)
+
+    def test_scope_and_filter(self):
+        handle = self.approval()
+        self.assertEqual(self.read(handle), {"region": "east"})
+        self.assertEqual(len(self.lab.calls), 1)
+        for target in ("beta", "alpha/../beta", "*", ["alpha"]):
+            self.denied(handle, resource=target)
+        self.denied(handle, action="write")
+        self.denied("unknown")
+        beta = self.approval(resource="beta", request_key="other")
+        self.assertEqual(self.read(beta, resource="beta"), {"region": "west"})

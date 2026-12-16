@@ -63,3 +63,29 @@ class Authority:
             self._assignments[handle] = Assignment(owner, request, self.clock() + request.duration)
             self._requests[key] = handle
             return handle
+
+    def authorize(self, worker, handle, action, resource):
+        with self._lock:
+            assignment = self._assignments.get(handle)
+            if assignment and self.clock() < assignment.deadline:
+                request = assignment.request
+                if (worker, action, resource) == (request.worker, request.action, request.resource):
+                    return
+            raise PermissionError("Access denied")
+
+
+class MetadataTool:
+    def __init__(self, authority, verify, provider):
+        self.authority = authority
+        self.verify = verify
+        self.provider = provider
+
+    def invoke(self, channel, message):
+        if set(message) != {"handle", "action", "resource"} or not all(
+            type(value) is str for value in message.values()
+        ):
+            raise PermissionError("Access denied")
+        worker = self.verify(channel)
+        self.authority.authorize(worker, **message)
+        metadata = self.provider(message["resource"], secrets.token_hex(12))
+        return {"region": metadata["region"]}
