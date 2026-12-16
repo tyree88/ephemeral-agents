@@ -124,3 +124,17 @@ class AuthorizationTests(unittest.TestCase):
         self.tool.authority = Authority(self.permissions, self.lab.clock)
         self.denied(active)
         self.denied(cancelled)
+
+    def test_redacted_trace(self):
+        handle = self.approval(request_key="sensitive-input")
+        self.read(handle)
+        self.denied(handle, resource="synthetic-secret")
+        self.auth.close(self.owner, handle, "cancelled")
+        self.denied(handle)
+        events = self.auth.events
+        self.assertEqual(len({event["assignment"] for event in events}), 1)
+        self.assertEqual(events[1]["request_id"], self.lab.calls[0][1])
+        self.assertEqual(events[1]["principal"], self.a)
+        self.assertEqual(events[-1]["reason"], "cancelled")
+        for value in [handle, "synthetic-secret", "sensitive-input", "synthetic-private-field"]:
+            self.assertNotIn(value, json.dumps(events))

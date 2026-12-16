@@ -2,8 +2,8 @@
 
 import re
 import secrets
-from threading import Lock
 from dataclasses import dataclass
+from threading import Lock
 
 
 @dataclass(frozen=True)
@@ -30,6 +30,7 @@ class Request:
 class Assignment:
     owner: str
     request: Request
+    reference: str
     deadline: float
     state: str = "active"
 
@@ -46,6 +47,23 @@ class Authority:
         self._lock = Lock()
         self._assignments = {}
         self._requests = {}
+        self.events = []
+
+    def _record(self, assignment, actor, phase, reason, request_id):
+        # Only copy approved aliases. Raw messages and handles can contain secrets.
+        request = assignment.request if assignment else None
+        self.events.append({
+            "time": self.clock(),
+            "request_id": request_id,
+            "assignment": assignment.reference if assignment else None,
+            "principal": actor,
+            "worker": request.worker if request else None,
+            "operation": request.action if request else None,
+            "resource": request.resource if request else None,
+            "phase": phase,
+            "decision": "allow" if reason == "approved" else "deny",
+            "reason": reason,
+        })
 
     def _check_owner(self, owner, request):
         # This read-only tool returns its finding directly to the calling worker.
@@ -66,7 +84,9 @@ class Authority:
                 return handle
 
             handle = secrets.token_urlsafe()
-            self._assignments[handle] = Assignment(owner, request, self.clock() + request.duration)
+            assignment = Assignment(owner, request, secrets.token_hex(12), self.clock() + request.duration)
+            self._assignments[handle] = assignment
+            self._record(assignment, owner, "approve", "approved", secrets.token_hex(12))
             self._requests[key] = handle
             return handle
 
@@ -79,16 +99,26 @@ class Authority:
                 raise PermissionError("Closure denied")
             if assignment.status(self.clock()) == "active":
                 assignment.state = outcome
+                self._record(assignment, owner, outcome, "approved", secrets.token_hex(12))
             return assignment.state
 
-    def authorize(self, worker, handle, action, resource):
+    def authorize(self, worker, handle, action, resource, request_id, phase):
         with self._lock:
             assignment = self._assignments.get(handle)
-            if assignment and assignment.status(self.clock()) == "active":
-                request = assignment.request
-                if (worker, action, resource) == (request.worker, request.action, request.resource):
-                    return
-            raise PermissionError("Access denied")
+            if not assignment:
+                reason = "unknown_assignment"
+            elif worker != assignment.request.worker:
+                reason = "wrong_worker"
+            elif assignment.status(self.clock()) != "active":
+                reason = assignment.state
+            elif action != assignment.request.action or resource != assignment.request.resource:
+                reason = "outside_assignment"
+            else:
+                reason = "approved"
+
+            self._record(assignment, worker, phase, reason, request_id)
+            if reason != "approved":
+                raise PermissionError("Access denied")
 
 
 class MetadataTool:
@@ -98,15 +128,18 @@ class MetadataTool:
         self.provider = provider
 
     def invoke(self, channel, message):
-        if not isinstance(message, dict) or set(message) != {"handle", "action", "resource"} or not all(
-            type(value) is str for value in message.values()
-        ):
+        if not isinstance(message, dict) or set(message) != {"handle", "action", "resource"}:
             raise PermissionError("Access denied")
+        if not all(type(value) is str for value in message.values()):
+            raise PermissionError("Access denied")
+
+        handle, action, resource = message["handle"], message["action"], message["resource"]
+        request_id = secrets.token_hex(12)
         try:
             worker = self.verify(channel)
-            self.authority.authorize(worker, **message)
+            self.authority.authorize(worker, handle, action, resource, request_id, "invoke")
         except OSError:
-            # An unavailable verifier or authority cannot grant access.
             raise PermissionError("Access denied") from None
-        metadata = self.provider(message["resource"], secrets.token_hex(12))
+
+        metadata = self.provider(resource, request_id)
         return {"region": metadata["region"]}
