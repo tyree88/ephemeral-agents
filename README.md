@@ -16,6 +16,16 @@ A tool that checks only the token signature and expiry could still allow the rea
 
 The agent can stay online for days while each assignment grants access for minutes.
 
+## Delegate a review without giving discovery read access
+
+Run `python3 -m examples.delegation.demo` from the repository root on Unix with Python 3.12. A list-only agent proposes two resources. The owner rejects beta and approves two independent reviews of alpha. Cancel A while both processes are running. A makes **zero reads**. B makes **one read** and returns a boolean to the designated reviewer.
+
+![Discovery proposes work. An owner approves a single worker. The host checks the live assignment before reading, releasing the region and publishing the finding.](docs/delegation.svg)
+
+Red marks the owner decision and live assignment. Green shows how the host relays requests between the specialist and protected tool. Only the tool reads the purple data source. A cancellation can still stop publication after the worker has computed its finding.
+
+[Run the example and inspect the negative controls](examples/delegation/README.md) · [Optional A2A follow-up](https://github.com/tyree88/ephemeral-agents/issues/20)
+
 ## Try it with a real agent and PostgreSQL
 
 [Developer quickstart](examples/postgres/README.md) · [Live model trace](examples/postgres/README.md#observed-live-run) · [Integration tests](examples/postgres/test_postgres.py)
@@ -111,19 +121,6 @@ To try another launcher, reuse [AuthorizationCases](tests/test_authorization.py)
 
 The agent can be a long-running assistant, a queue worker or a specialist created on demand. The integration point is the tool or API that performs the action. A framework, messaging protocol or cloud provider should be replaceable without changing the authorization rules.
 
-<details>
-<summary>What if one agent commissions another?</summary>
-
-In the proposed A2A example, a discovery agent can list buckets. It has permission to request an assessment, but it cannot inspect bucket configuration itself.
-
-An assessment owner separately approves a specialist to read metadata for `alpha`. The application's orchestrator launches the specialist. Ephemeral Agents verifies the specialist's identity and binds it to the approved assignment. The discovery agent receives only the permitted finding.
-
-The specialist's authority comes from the assessment owner. The parent cannot grant itself more permissions by creating a child, and it never receives the child's credentials.
-
-The [A2A example in the build plan](BUILD_PLAN.md#b--dynamic-specialist-delegation) explores this case. A single existing agent could use the same authorization model without an orchestrator.
-
-</details>
-
 ## Threat model and trust boundaries
 
 - **The tool must control the access path.** If an agent can call the provider directly with broader credentials, it can bypass the tool. The synthetic provider accepts reads of either bucket. In a deployment the tool would retain that standing privilege even after an assignment expired. Compromising the tool could expose both buckets.
@@ -144,6 +141,7 @@ The [A2A example in the build plan](BUILD_PLAN.md#b--dynamic-specialist-delegati
 | 🟩 Verified locally | [Portability #18](https://github.com/tyree88/ephemeral-agents/issues/18) · [#19](https://github.com/tyree88/ephemeral-agents/issues/19) | Shared tests pass on process and Docker workers |
 | 🟩 Verified locally | [SPIFFE/SPIRE #45–52](https://github.com/tyree88/ephemeral-agents/milestone/1) | Renewal preserves scope. Replacement needs approval. |
 | 🟩 Verified locally and in CI | [PostgreSQL #54–62](https://github.com/tyree88/ephemeral-agents/milestone/2) | Direct checks in CI. Model walkthrough verified locally. |
+| 🟩 Verified locally | [Dynamic delegation](https://github.com/tyree88/ephemeral-agents/milestone/3) | Dynamic workers, fixed program, independent approvals and measured PostgreSQL reads |
 
 [GKE workload identity](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/workload-identity) and the [OAuth Workload Authorization Grant draft](https://datatracker.ietf.org/doc/html/draft-carleton-workload-authz-grant-02) are optional experiments. A2A, cloud identities and OAuth token exchange remain untested.
 

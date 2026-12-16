@@ -2,7 +2,7 @@
 
 Before changing a worker, tool or test, find the relevant failure below. Follow the evidence link to see what the check actually proves. Use the ID in the PR review so later contributors can trace the decision.
 
-[Authorization](#local-authorization) · [Release](#reproducibility-and-release) · [Portability](#runtime-portability) · [SPIRE](#optional-spiffespire) · [PostgreSQL](#postgresql-agent) · [Checks and maintenance](#checks-and-maintenance)
+[Authorization](#local-authorization) · [Release](#reproducibility-and-release) · [Portability](#runtime-portability) · [SPIRE](#optional-spiffespire) · [PostgreSQL](#postgresql-agent) · [Delegation](#dynamic-delegation) · [Checks and maintenance](#checks-and-maintenance)
 
 **Resolved** means the observed failure has a fix. **Guarded** marks a failure mode covered by a check. **Local only** limits a result to the trusted host. **Open** identifies a remaining gap. IDs stay stable across milestones.
 
@@ -54,13 +54,23 @@ Before changing a worker, tool or test, find the relevant failure below. Follow 
 | PFL-022 · Guarded | A denial can hide an unauthorized database read. Counting only host decisions misses it. | Measure the reader’s fixed query independently. Keep a positive control and isolate serial tests. Concurrent calls would invalidate per-turn attribution. | [#55][i55] · [#57][i57] · [PR #63][p63] | [Database deltas][deltas]. Injecting an extra lookup broke four checks. |
 | PFL-023 · Local only | An agent with its own database route could bypass the tool. | Run workers without networking or credentials. Check the database IP from the worker and confirm the tool can read the same fixture. | [#56][i56] · [PR #63][p63] | [Isolation check][isolation]. Docker administrators remain trusted. |
 
+## Dynamic delegation
+
+| ID · status | Failure and cause | What to preserve | Issue · PR | Regression evidence |
+| --- | --- | --- | --- | --- |
+| PFL-024 · Resolved | Counting workers that finish binding can hide duplicate starts. The first mutation survived. | Reserve once before launching. Count launcher calls with the first worker still alive. The broken version made four calls. | [#22](https://github.com/tyree88/ephemeral-agents/issues/22) · [PR #67](https://github.com/tyree88/ephemeral-agents/pull/67) | [Regression](https://github.com/tyree88/ephemeral-agents/blob/1ccbcca48cc409af5dd042c07b1510df760c6442/tests/test_delegation.py#L62) |
+| PFL-025 · Guarded | An assignment can close after tool release while the worker computes a finding. | Commit publication only on active completion. Pause after assessment and test both cancellation and expiry. | [#25](https://github.com/tyree88/ephemeral-agents/issues/25) · [PR #67](https://github.com/tyree88/ephemeral-agents/pull/67) | [Regression](https://github.com/tyree88/ephemeral-agents/blob/1ccbcca48cc409af5dd042c07b1510df760c6442/tests/test_delegation.py#L193) |
+| PFL-026 · Guarded | Launching slowly can reset a short approval or leave an unbound worker alive. | Start the deadline at approval. Recheck after startup and retire partial workers. | [#23](https://github.com/tyree88/ephemeral-agents/issues/23) · [PR #67](https://github.com/tyree88/ephemeral-agents/pull/67) | [Regression](https://github.com/tyree88/ephemeral-agents/blob/1ccbcca48cc409af5dd042c07b1510df760c6442/tests/test_delegation.py#L103) |
+| PFL-027 · Guarded | Discovery could approve its own proposal if the host trusts requester fields. | Reject authority fields and require an independent owner. Bind the recipient and scope on retry. | [#64](https://github.com/tyree88/ephemeral-agents/issues/64) · [PR #67](https://github.com/tyree88/ephemeral-agents/pull/67) | [Regression](https://github.com/tyree88/ephemeral-agents/blob/1ccbcca48cc409af5dd042c07b1510df760c6442/tests/test_delegation.py#L23) |
+
 ## Checks and maintenance
 
 Run the relevant checks from the repository root. A workflow or startup check covers only the path it runs.
 
 | Path | Command |
 | --- | --- |
-| PostgreSQL direct checks | `examples/postgres/run.sh` |
+| Delegation walkthrough | `python3 -m examples.delegation.demo` |
+| PostgreSQL direct and delegation checks | `examples/postgres/run.sh` |
 | Live model | [Setup](examples/postgres/README.md#run-the-agent), then `examples/postgres/demo.sh --auto` |
 | Offline and host binding | `python3 -m unittest discover -s tests -v` |
 | Docker | `python3 -m unittest discover -s tests -p docker_suite.py -v` |
