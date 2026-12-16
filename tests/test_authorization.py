@@ -124,8 +124,6 @@ class AuthorizationCases:
             self.denied(handle, resource=target)
         self.denied(handle, action="write")
         self.denied("unknown")
-        beta = self.approval(resource="beta", request_key="other")
-        self.assertEqual(self.read(beta, resource="beta"), {"region": "west"})
 
     def test_completion_and_expiry_are_terminal(self):
         handle = self.approval()

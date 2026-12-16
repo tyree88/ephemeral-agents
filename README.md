@@ -30,7 +30,7 @@ Start with [the example approval](tests/approval.example.json), then follow [the
 
 ## What cancellation changes
 
-This redacted trace comes from [the cancellation test](tests/test_authorization.py#L191-L235). Both workers stay online. The operator approves three assignments for `metadata.read` on `alpha` at time zero. Each lasts up to 300 seconds. The local example uses opaque handles and a simulated clock. It needs no OAuth issuer.
+This redacted trace comes from [the cancellation test](tests/test_authorization.py#L189-L233). Both workers stay online. The operator approves three assignments for `metadata.read` on `alpha` at time zero. Each lasts up to 300 seconds. The local example uses opaque handles and a simulated clock. It needs no OAuth issuer.
 
 | Elapsed | Caller | Assignment | Decision | New provider calls |
 | ---: | --- | --- | --- | ---: |
@@ -42,9 +42,9 @@ This redacted trace comes from [the cancellation test](tests/test_authorization.
 
 The table replaces random audit references with numbers and groups invocation and release by request ID. The same ID connects a decision to the provider call. Handles, raw messages and provider payloads stay out of the audit log.
 
-**Why check twice?** Cancellation before admission stops the call. Cancellation during a read can still prevent delivery. The [in-flight test](tests/test_authorization.py#L237-L262) pauses the provider, cancels the assignment and verifies that one call occurred and no result escaped.
+**Why check twice?** Cancellation before admission stops the call. Cancellation during a read can still prevent delivery. The [in-flight test](tests/test_authorization.py#L235-L260) pauses the provider, cancels the assignment and verifies that one call occurred and no result escaped.
 
-With the test-only snapshot of permissions at approval time, the four reads make `1, 1, 1, 1` calls. Checking current state changes that to `1, 0, 1, 1`. The [scope test](tests/test_authorization.py#L115-L129) separately verifies that substituting `beta` for `alpha` adds zero calls.
+With the test-only snapshot of permissions at approval time, the four reads make `1, 1, 1, 1` calls. Checking current state changes that to `1, 0, 1, 1`. The [scope test](tests/test_authorization.py#L115-L127) separately verifies that substituting `beta` for `alpha` adds zero calls.
 
 ## How the local tool works
 
