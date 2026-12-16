@@ -8,10 +8,12 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Lock
+from weakref import WeakSet
 
 from authorization import Authority, MetadataTool
 from workers import Host, StreamWorker
 
+MAX_REPLY = 128  # Fixed protocol messages fit inside this byte limit, including newline.
 PROGRAM = Path(__file__).with_name("specialist.py")
 
 
@@ -59,6 +61,15 @@ class Commissioner:
         self.clock = clock
         self._lock = Lock()
         self._decisions = {}
+        self._channels = WeakSet()
+
+    def _claim_channel(self, worker):
+        # A liveness handshake can be repeated. A private channel cannot be reassigned.
+        with self._lock:
+            if worker.channel in self._channels:
+                raise PermissionError("Channel already bound")
+            self._channels.add(worker.channel)
+        return worker
 
     def decide(self, actor, key, proposal, *, allow, seconds=60):
         if actor != "owner":
@@ -70,7 +81,7 @@ class Commissioner:
         scope = (proposal, allow, seconds)
         with self._lock:
             if key not in self._decisions:
-                review = Review(key, proposal, seconds, self.clock) if allow else None
+                review = Review(self, key, proposal, seconds) if allow else None
                 self._decisions[key] = scope, review
             original, review = self._decisions[key]
             if scope != original:
@@ -81,12 +92,13 @@ class Commissioner:
 class Review:
     """Host-only state for a single owner decision."""
 
-    def __init__(self, key, proposal, seconds, clock):
+    def __init__(self, commissioner, key, proposal, seconds):
+        self._commissioner = commissioner
         self.resource = proposal.resource
         self.recipient = proposal.recipient
         self.alias = secrets.token_hex(12)
         # Start the clock at approval. The reserved alias has no channel yet.
-        self.authority = Authority({("owner", self.alias, self.resource)}, clock)
+        self.authority = Authority({("owner", self.alias, self.resource)}, commissioner.clock)
         self._handle = self.authority.approve(
             "owner", worker=self.alias, recipient=self.alias, resource=self.resource,
             action=proposal.action, duration=seconds, request_key=key,
@@ -94,8 +106,17 @@ class Review:
         self._lock = Lock()
         self._claimed = False
 
+    def releases(self):
+        return [event["request_id"] for event in self.authority.events
+                if event["phase"] == "release" and event["decision"] == "allow"]
+
     def cancel(self, actor):
         return self.authority.close(actor, self._handle, "cancelled")
+
+    def complete(self):
+        # The authority lock orders publication against cancellation and expiry.
+        if self.authority.close("owner", self._handle, "completed") != "completed":
+            raise PermissionError("Publication denied")
 
     @contextmanager
     def start(self, actor, provider, launch=Specialist):
@@ -109,10 +130,10 @@ class Review:
             self._claimed = True
 
         # Cancellation must remain possible while the worker starts or waits for I/O.
-        host = Host(launch)
+        host = Host(lambda alias: self._commissioner._claim_channel(launch(alias)))
         try:
             worker = host.start(self.alias)
-            if worker.exchange("ready") != "ready":
+            if worker.exchange("ready", limit=MAX_REPLY) != "ready":
                 raise PermissionError("Unexpected worker")
             self.authority.authorize(host.verify(worker.channel), self._handle, "metadata.read",
                                      self.resource, self.alias, "bind")
@@ -139,17 +160,17 @@ class Execution:
     tool: MetadataTool
     _delivery: Lock = field(default_factory=Lock, init=False)
 
-    def read(self):
-        args = self.worker.exchange({"resource": self.review.resource})
+    def _read(self):
+        args = self.worker.exchange({"resource": self.review.resource}, limit=MAX_REPLY)
         if type(args) is not dict or set(args) != {"resource"}:
             raise PermissionError("Invalid specialist request")
         return self.tool.invoke(self.worker.channel, {
             "handle": self.review._handle, "action": "metadata.read", **args,
         })
 
-    def assess(self):
-        result = self.read()
-        reply = self.worker.exchange(result)
+    def _assess(self):
+        result = self._read()
+        reply = self.worker.exchange(result, limit=MAX_REPLY)
         if (type(reply) is not dict or set(reply) != {"matches_east"}
                 or type(reply["matches_east"]) is not bool):
             raise PermissionError("Invalid finding")
@@ -160,17 +181,11 @@ class Execution:
             raise PermissionError("Wrong recipient")
         # Only one exchange at a time on this private stream.
         with self._delivery:
-            return self._publish()
-
-    def _publish(self):
-        finding = self.assess()
-        if self.tool.verify(self.worker.channel) != self.review.alias:
-            raise PermissionError("Worker exited")
-        # Completing the assignment is the local publication decision. It races
-        # cancellation under the same authority lock and checks the deadline.
-        if self.review.authority.close("owner", self.review._handle, "completed") != "completed":
-            raise PermissionError("Publication denied")
-        return finding
+            finding = self._assess()
+            if self.tool.verify(self.worker.channel) != self.review.alias:
+                raise PermissionError("Worker exited")
+            self.review.complete()
+            return finding
 
 
 @dataclass(frozen=True)

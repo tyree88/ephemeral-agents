@@ -15,14 +15,17 @@ def docker(*args):
 
 
 class StreamWorker:
-    def exchange(self, value):
+    def exchange(self, value, *, limit=-1):
         if self.process.poll() is not None:
             raise BrokenPipeError("Worker already exited")
         self.process.stdin.write(json.dumps(value).encode() + b"\n")
         self.process.stdin.flush()
         if not select.select([self.channel], [], [], 10)[0]:
             raise TimeoutError("No worker response")
-        return json.loads(self.channel.readline())
+        line = self.channel.readline(limit)
+        if not line.endswith(b"\n"):
+            raise PermissionError("Incomplete or oversized worker reply")
+        return json.loads(line)
 
 
 class DockerWorker(StreamWorker):

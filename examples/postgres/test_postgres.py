@@ -158,7 +158,6 @@ class DatabaseTests(unittest.TestCase):
                 lookup()
 
 
-
 class DelegationTests(unittest.TestCase):
     def test_dynamic_specialists(self):
         launches = []
@@ -184,7 +183,7 @@ class DelegationTests(unittest.TestCase):
                 for run in (a, b):
                     self.assertEqual(docker("inspect", "-f", "{{.HostConfig.NetworkMode}}",
                                             run.worker.instance_id), "none")
-                self.assertEqual(a.read(), {"region": "east"})
+                self.assertEqual(a._read(), {"region": "east"})
                 self.assertEqual(lab.lookups(), 1)
                 lab.admin("UPDATE records SET region='north' WHERE resource='alpha'")
                 first.cancel("owner")

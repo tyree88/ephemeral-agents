@@ -31,8 +31,7 @@ def main():
         else:
             raise RuntimeError("Late delivery")
         finding = b.deliver("reviewer")
-        release = peer.authority.events[-2]
-        if release["phase"] != "release" or calls != [release["request_id"]]:
+        if len(calls) != 1 or calls != peer.releases():
             raise RuntimeError("Unexpected provider activity")
         print(f"B completed | reads {len(calls)} | matches_east {finding.matches_east}")
     if any(run.worker.process.poll() is None for run in (a, b)):

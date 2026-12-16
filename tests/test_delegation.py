@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from tempfile import NamedTemporaryFile
 from threading import Event
 from unittest.mock import Mock, patch
 import unittest
@@ -103,21 +104,56 @@ class LaunchTests(unittest.TestCase):
     def test_partial_start(self):
         for mode in ("cancel", "expire", "failed"):
             review = self.approve(mode)
-            worker = Specialist(review.alias)
-            self.addCleanup(worker.close)
+            started = []
 
             def launch(alias):
+                worker = Specialist(alias)
+                started.append(worker.process)
                 if mode == "cancel":
                     review.cancel("owner")
                 elif mode == "expire":
                     self.now += 60
                 else:
-                    worker.exchange = lambda _: "failed"
+                    worker.exchange = Mock(return_value="failed")
                 return worker
 
             with self.assertRaises(PermissionError), review.start("owner", self.lab.metadata, launch):
                 self.fail()
-            self.assertIsNotNone(worker.process.poll())
+            self.assertIsNotNone(started[0].poll())
+
+    def test_reused_channel(self):
+        with self.review.start("owner", self.lab.metadata) as a:
+            self.assertEqual(a.worker.exchange("ready"), "ready")
+            peer = self.approve("peer")
+            with self.assertRaisesRegex(PermissionError, "Channel already bound"):
+                with peer.start("owner", self.lab.metadata, lambda _: a.worker):
+                    self.fail()
+            self.assertFalse(self.lab.calls)
+            self.assertEqual(a.deliver("reviewer"), Finding(True))
+
+    def test_oversized_frame(self):
+        # Padding disappears during JSON decoding. Reject the entire frame first.
+        with NamedTemporaryFile("w") as script:
+            script.write("""print(input(), flush=True)
+print(input(), flush=True)
+input()
+print(' ' * 512 + '{"matches_east": true}', flush=True)
+input()
+""")
+            script.flush()
+            with patch("examples.delegation.review.PROGRAM", script.name):
+                with self.assertRaisesRegex(PermissionError, "oversized"):
+                    with self.review.start("owner", self.lab.metadata) as run:
+                        run.deliver("reviewer")
+        self.assertEqual(len(self.lab.calls), 1)
+        self.assertEqual(self.review.cancel("owner"), "cancelled")
+
+    def test_concurrent_delivery(self):
+        with self.review.start("owner", self.lab.metadata) as run, ThreadPoolExecutor(2) as pool:
+            results = [pool.submit(run.deliver, "reviewer") for _ in range(2)]
+            self.assertEqual(sum(r.exception() is None for r in results), 1)
+            self.assertEqual(sum(isinstance(r.exception(), PermissionError) for r in results), 1)
+        self.assertEqual(len(self.lab.calls), 1)
 
     def test_binding(self):
         peer = self.approve("b")
@@ -132,7 +168,7 @@ class LaunchTests(unittest.TestCase):
                 with self.assertRaises(PermissionError):
                     a.tool.invoke(channel, request)
             self.assertEqual(self.lab.calls, [])
-            self.assertEqual(a.read(), {"region": "east"})
+            self.assertEqual(a.deliver("reviewer"), Finding(True))
         with self.approve("replacement").start("owner", self.lab.metadata) as successor:
             with self.assertRaises(PermissionError):
                 a.tool.invoke(successor.worker.channel, msg)
@@ -143,7 +179,7 @@ class LaunchTests(unittest.TestCase):
         with self.review.start("owner", self.lab.metadata) as run:
             self.now = 60
             with self.assertRaises(PermissionError):
-                run.read()
+                run.deliver("reviewer")
         self.assertEqual(self.lab.calls, [])
 
     def test_recipient(self):
@@ -167,7 +203,7 @@ class LaunchTests(unittest.TestCase):
                     "owner", self.lab.metadata) as run:
                 messages = []
 
-                def exchange(message):
+                def exchange(message, *, limit):
                     messages.append(message)
                     return message if "resource" in message else bad
 
@@ -201,7 +237,7 @@ class LaunchTests(unittest.TestCase):
         before = len(self.lab.calls)
         paused, resume = Event(), Event()
         with review.start("owner", self.lab.metadata) as run, ThreadPoolExecutor(1) as pool:
-            target, name = (run.tool, "provider") if stage == "lookup" else (run, "assess")
+            target, name = (run.tool, "provider") if stage == "lookup" else (run, "_assess")
             original = getattr(target, name)
 
             def hold(*args):
@@ -228,7 +264,7 @@ class LaunchTests(unittest.TestCase):
     def test_exit_and_cleanup_error(self):
         with self.assertRaisesRegex(PermissionError, "Worker exited") as failure:
             with self.review.start("owner", self.lab.metadata) as run:
-                assess = run.assess
+                assess = run._assess
 
                 def exit_after_finding():
                     finding = assess()
@@ -236,7 +272,7 @@ class LaunchTests(unittest.TestCase):
                     run.worker.close = Mock(side_effect=OSError)
                     return finding
 
-                run.assess = exit_after_finding
+                run._assess = exit_after_finding
                 run.deliver("reviewer")
         self.assertIn("cleanup", failure.exception.__notes__[0])
         self.assertEqual(self.review.cancel("owner"), "cancelled")
@@ -249,15 +285,17 @@ class LaunchTests(unittest.TestCase):
             before = len(self.lab.calls)
             with first.start("owner", self.lab.metadata) as a, peer.start("owner", self.lab.metadata) as b:
                 first.cancel("owner")
-                with patch.object(peer.authority, "authorize", side_effect=ConnectionError):
-                    with self.assertRaises(PermissionError):
-                        b.deliver("reviewer")
+                for run in (a, b):
+                    with patch.object(run.review.authority, "authorize", side_effect=ConnectionError):
+                        with self.assertRaises(PermissionError):
+                            run.deliver("reviewer")
+                        self.assertEqual(run.review.authority.events[-1]["reason"], "authority_unavailable")
                 with self.assertRaises(PermissionError):
                     a.deliver("reviewer")
                 self.assertEqual(len(self.lab.calls), before)
                 self.assertEqual(b.deliver("reviewer"), Finding(resource == "alpha"))
                 self.assertEqual(len(self.lab.calls), before + 1)
-                self.assertEqual(self.lab.calls[-1][1], peer.authority.events[-2]["request_id"])
+                self.assertEqual([self.lab.calls[-1][1]], peer.releases())
             for run in (a, b):
                 self.assertIsNotNone(run.worker.process.poll())
             with self.approve("fresh-" + resource).start("owner", self.lab.metadata) as fresh:
