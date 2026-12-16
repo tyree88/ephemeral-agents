@@ -2,6 +2,7 @@
 
 import json
 import multiprocessing
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 
 
@@ -101,34 +102,35 @@ class Host:
     def __init__(self, launch):
         self.launch = launch
         self._workers = {}
-        self._revoked = set()
+        self._instances = {}
+        self._cleanup = ExitStack()
 
     def start(self, alias):
         if alias in self._workers:
             raise ValueError("Use a fresh worker alias")
         client = self.launch()
+        self._cleanup.callback(client.close)
         self._workers[alias] = client
+        self._instances[alias] = client.instance_id
         return client
 
     def worker(self, alias):
         return self._workers[alias]
 
     def unbind(self, alias):
-        self._revoked.add(alias)
-
-    def retire(self, alias):
-        client = self._workers[alias]
-        self._workers[alias] = None
-        client.close()
+        # Leave the channel open so an in-flight read can finish without releasing data.
+        self._instances.pop(alias, None)
 
     def verify(self, channel):
         if channel is None:
             return None
-        matches = [name for name, client in self._workers.items()
-                   if name not in self._revoked and client and client.proves(channel)]
+        matches = []
+        for alias, instance in self._instances.items():
+            client = self._workers[alias]
+            if instance is not None and client.instance_id == instance and client.proves(channel):
+                matches.append(alias)
         return matches[0] if len(matches) == 1 else None
 
     def close(self):
-        for alias, client in self._workers.items():
-            if client:
-                self.retire(alias)
+        self._instances.clear()
+        self._cleanup.close()

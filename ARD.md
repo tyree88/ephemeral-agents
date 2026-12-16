@@ -54,3 +54,9 @@ The host, verifier, authority, clock and tool are trusted. This design does not 
 ## Deferred decisions
 
 No wire format, network API, production identity provider, database, task runner or cloud is required by the contract. Evaluate a second deployment before extracting runtime abstractions. A2A may transport assignments. WAG may establish independent access grants. Neither supplies the owner's authorization decision.
+
+## Worker binding
+
+The host and in-memory authority share a lifetime. The host reserves a fresh alias for each execution and pins the launcher’s instance evidence. Only the trusted adapter may establish that a live channel belongs to that execution. Reject missing or ambiguous evidence. Recheck on admission and release. Unbinding prevents further use even while the worker drains. Never reuse a retired alias while the authority retains assignments.
+
+Workload identity alone can span instances. A renewed credential may keep its binding only with independent continuity evidence from the launcher. A replacement needs fresh approval even when its workload identity matches. The authority sees worker aliases and never parses provider credentials.
