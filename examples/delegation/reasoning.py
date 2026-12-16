@@ -67,9 +67,9 @@ class Session:
         self.selected = args["resource"]
         return args
 
-    def compare(self, value, expected):
+    def compare(self, value, expected, context=""):
         reply = self.ask("Answer only one word.",
-                         f"Is the following statement correct: {value} == {expected}? True or False?")
+                         context + f"Is the following statement correct: {value} == {expected}? True or False?")
         answer = reply.get("content")
         if reply.get("tool_calls") or answer not in ("True", "False", "true", "false"):
             raise ModelError("Expected a boolean answer")
