@@ -224,3 +224,27 @@ class LaunchTests(unittest.TestCase):
                 run.deliver("reviewer")
         self.assertIn("cleanup", failure.exception.__notes__[0])
         self.assertEqual(self.review.cancel("owner"), "cancelled")
+
+    def test_independent_reviews(self):
+        for resource in ("alpha", "beta"):
+            proposals = discover([{"resource": name} for name in ("alpha", resource)])
+            first, peer = [self.host.decide("owner", resource + str(i), proposal, allow=True)
+                           for i, proposal in enumerate(proposals)]
+            before = len(self.lab.calls)
+            with first.start("owner", self.lab.metadata) as a, peer.start("owner", self.lab.metadata) as b:
+                first.cancel("owner")
+                with patch.object(peer.authority, "authorize", side_effect=ConnectionError):
+                    with self.assertRaises(PermissionError):
+                        b.deliver("reviewer")
+                with self.assertRaises(PermissionError):
+                    a.deliver("reviewer")
+                self.assertEqual(len(self.lab.calls), before)
+                self.assertEqual(b.deliver("reviewer"), Finding(resource == "alpha"))
+                self.assertEqual(len(self.lab.calls), before + 1)
+                self.assertEqual(self.lab.calls[-1][1], peer.authority.events[-2]["request_id"])
+            for run in (a, b):
+                self.assertIsNotNone(run.worker.process.poll())
+            with self.approve("fresh-" + resource).start("owner", self.lab.metadata) as fresh:
+                self.assertEqual(fresh.deliver("reviewer"), Finding(True))
+            with self.assertRaises(PermissionError), first.start("owner", self.lab.metadata):
+                self.fail()
