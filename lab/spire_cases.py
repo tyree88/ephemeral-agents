@@ -41,16 +41,32 @@ class SpireTests(AuthorizationCases, unittest.TestCase):
         self.denied(active)
         self.assertEqual(self.auth.events[-1]["reason"], "expired")
 
-    def test_replacement_requires_fresh_approval(self):
-        replacement = "worker-c"
-        self.permissions.add((self.owner, replacement, "alpha"))
+    def allow_another_execution(self):
+        self.permissions.add((self.owner, "worker-c", "alpha"))
         self.auth = Authority(self.permissions, self.lab.clock)
         self.tool.authority = self.auth
+
+    def test_concurrent_workers_with_same_spiffe_id(self):
+        self.allow_another_execution()
+        peer = self.host.start("worker-c")
+        first = self.host.worker(self.a)
+        self.assertEqual(first.channel.getpeercert()["subjectAltName"],
+                         peer.channel.getpeercert()["subjectAltName"])
+        self.assertNotEqual(first.instance_id, peer.instance_id)
+        a = self.approval()
+        c = self.approval(worker="worker-c", recipient="worker-c", request_key="parallel")
+        self.denied(a, caller="worker-c")
+        self.denied(c, caller=self.a)
+        self.assertEqual(self.read(a), {"region": "east"})
+        self.assertEqual(self.read(c, caller="worker-c"), {"region": "east"})
+
+    def test_replacement_requires_fresh_approval(self):
+        replacement = "worker-c"
+        self.allow_another_execution()
         old = self.approval()
         self.read(old)
         first = self.host.worker(self.a)
-        self.host.unbind(self.a)
-        first.close()
+        self.host.retire(self.a)
         second = self.host.start(replacement)
         self.assertEqual(first.role, second.role)
         self.assertNotEqual(first.instance_id, second.instance_id)

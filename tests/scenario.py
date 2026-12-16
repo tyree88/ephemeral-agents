@@ -109,7 +109,7 @@ class Host:
         if alias in self._workers:
             raise ValueError("Use a fresh worker alias")
         client = self.launch(alias)
-        self._cleanup.callback(client.close)
+        self._cleanup.callback(self.retire, alias)
         self._workers[alias] = client
         self._instances[alias] = client.instance_id
         return client
@@ -120,6 +120,13 @@ class Host:
     def unbind(self, alias):
         # Leave the channel open so an in-flight read can finish without releasing data.
         self._instances.pop(alias, None)
+
+    def retire(self, alias):
+        self.unbind(alias)
+        client = self._workers[alias]
+        if client is not None:
+            self._workers[alias] = None  # Reserve the alias even after its worker exits.
+            client.close()
 
     def verify(self, channel):
         if channel is None:

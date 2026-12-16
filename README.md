@@ -72,7 +72,7 @@ All three launchers run **16 shared tests** against [the same approval](tests/ap
 
 | Check | Python processes | Docker containers | SPIRE lab |
 | --- | --- | --- | --- |
-| Tests passed locally | 17 including binding | 17 including exit | 23 including TLS and lifecycle |
+| Tests passed locally | 17 including binding | 17 including exit | 24 including TLS and lifecycle |
 | Caller proof | Pipe and live child | Stream and live container ID | Mutual TLS, private socket and live child |
 | B presents A’s handle | Deny, zero reads | Deny, zero reads | Deny, zero reads |
 | Fresh approval on fixed inventory | Only beta | Only beta | Only beta |
