@@ -1,5 +1,7 @@
 """Synthetic identities and a provider that deliberately trusts the tool."""
 
+import json
+import multiprocessing
 from dataclasses import dataclass, field
 
 
@@ -19,3 +21,52 @@ class Scenario:
             "region": {"alpha": "east", "beta": "west"}[resource],
             "private": "synthetic-private-field",
         }
+
+
+def run_worker(control, channel):
+    """The test drives this process over a separate, test-only control pipe."""
+    with control, channel:
+        try:
+            while True:
+                channel.send_bytes(control.recv_bytes())
+                control.send_bytes(channel.recv_bytes())
+        except EOFError:
+            return
+
+class LocalWorker:
+    """One private channel per spawned process, bound by the trusted parent."""
+
+    def __init__(self):
+        ctx = multiprocessing.get_context("spawn")
+        self.control, commands = ctx.Pipe()
+        self.channel, worker = ctx.Pipe()
+        self.process = ctx.Process(target=run_worker, args=(commands, worker))
+        self.process.start()
+        commands.close()
+        worker.close()
+
+    def invoke(self, tool, message):
+        self.control.send_bytes(json.dumps(message).encode())
+        if not self.channel.poll(5):
+            raise TimeoutError("Worker did not send a request")
+        # Only the host selects the channel passed to the verifier.
+        request = json.loads(self.channel.recv_bytes())
+        try:
+            result = tool.invoke(self.channel, request)
+        except PermissionError:
+            result = None
+        self.channel.send_bytes(json.dumps(result).encode())
+        if not self.control.poll(5):
+            raise TimeoutError("Worker did not receive a decision")
+        reply = json.loads(self.control.recv_bytes())
+        if reply is None:
+            raise PermissionError("Access denied")
+        return reply
+
+    def close(self):
+        self.control.close()
+        self.channel.close()
+        self.process.join(3)
+        if self.process.is_alive():
+            self.process.terminate()
+            self.process.join()

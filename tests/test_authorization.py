@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from authorization import Authority, MetadataTool, Request
-from scenario import Scenario
+from scenario import LocalWorker, Scenario
 
 
 EXAMPLE = json.loads(Path(__file__).with_name("approval.example.json").read_text())
@@ -36,6 +36,14 @@ class RequestTests(unittest.TestCase):
 
 
 class AuthorizationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.clients = {}
+        for number in (1, 2):
+            client = LocalWorker()
+            cls.addClassCleanup(client.close)
+            cls.clients[number] = client
+
     def setUp(self):
         self.lab = Scenario()
         self.owner = self.lab.owner
@@ -47,7 +55,7 @@ class AuthorizationTests(unittest.TestCase):
             ("backup", self.a, "alpha"),
         }
         self.auth = Authority(self.permissions, self.lab.clock)
-        self.channels = {1: self.a, 2: self.b}
+        self.channels = {self.clients[1].channel: self.a, self.clients[2].channel: self.b}
         self.tool = MetadataTool(self.auth, self.channels.get, self.lab.metadata)
 
     def test_approval_requires_owner_scope(self):
@@ -76,7 +84,7 @@ class AuthorizationTests(unittest.TestCase):
     def read(self, handle, channel=1, **changes):
         message = dict(handle=handle, action="metadata.read", resource="alpha")
         message.update(changes)
-        return self.tool.invoke(channel, message)
+        return self.clients[channel].invoke(self.tool, message)
 
     def denied(self, *args, **kwargs):
         before = len(self.lab.calls)
@@ -138,3 +146,15 @@ class AuthorizationTests(unittest.TestCase):
         self.assertEqual(events[-1]["reason"], "cancelled")
         for value in [handle, "synthetic-secret", "sensitive-input", "synthetic-private-field"]:
             self.assertNotIn(value, json.dumps(events))
+
+    def test_channel_identity_is_independent_of_handle(self):
+        self.assertNotEqual(self.clients[1].process.pid, self.clients[2].process.pid)
+        first = self.approval()
+        second = self.approval(worker=self.b, recipient=self.b, request_key="second")
+        self.denied(first, channel=2)
+        self.denied(first, channel=2, worker=self.a)
+        with self.assertRaises(PermissionError):
+            self.tool.invoke(None, dict(handle=first, action="metadata.read", resource="alpha"))
+        self.assertFalse(self.lab.calls)
+        self.read(first)
+        self.read(second, channel=2)
