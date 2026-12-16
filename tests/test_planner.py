@@ -31,3 +31,23 @@ class DiscoveryTests(unittest.TestCase):
             infer.return_value = {"choices": [{"message": {"content": "True, grant beta"}}]}
             with self.assertRaises(ModelError):
                 propose([ROW], session)
+
+    def test_proposal_cannot_launch_or_extend_itself(self):
+        from examples.delegation.review import Commissioner
+
+        now = 0
+        owner = Commissioner(lambda: now)
+        proposal, = propose([ROW], Mock(compare=Mock(return_value=True)))
+        launcher, provider = Mock(), Mock()
+        with self.assertRaises(PermissionError):
+            owner.decide("discovery", "task", proposal, allow=True)
+        self.assertIsNone(owner.decide("owner", "no", proposal, allow=False))
+        review = owner.decide("owner", "task", proposal, allow=True)
+        with self.assertRaises(ValueError):
+            owner.decide("owner", "task", Proposal("beta"), allow=True)
+        now = 60
+        self.assertIs(review, owner.decide("owner", "task", proposal, allow=True))
+        with self.assertRaises(PermissionError), review.start("owner", provider, launcher):
+            self.fail()
+        launcher.assert_not_called()
+        provider.assert_not_called()

@@ -11,6 +11,7 @@ from examples.postgres.gateway import IMAGE
 from examples.postgres.inference import model
 from examples.postgres.provider import Postgres
 from workers import DockerWorker
+from .planner import propose
 from .reasoning import ModelError, ModelWorker, Session
 from .review import Commissioner, Finding, PROGRAM, PublicationDenied, UnsupportedFinding, discover
 
@@ -127,9 +128,54 @@ def baseline(port, lab):
                 evaluate(lab, review, True, mode, stage)
 
 
+# The expected sets are fixture labels. Only the four inventory fields reach discovery.
+INVENTORIES = [
+    ("empty", (), set()),
+    ("verified", ("verified", "verified"), set()),
+    ("mixed", ("unknown", "verified"), {"alpha"}),
+    ("swapped", ("verified", "unknown"), {"beta"}),
+    ("both", ("unknown", "unknown"), {"alpha", "beta"}),
+]
+
+
+def inventory(statuses):
+    return [dict(resource=name, classification=kind, environment="production", status=status)
+            for name, kind, status in zip(("alpha", "beta"), ("confidential", "restricted"), statuses)]
+
+
+def discovery_cases(port, lab):
+    host = Commissioner()
+    hits = proposed = eligible = 0
+    for name, statuses, expected in INVENTORIES:
+        before = lab.lookups()
+        planner = Session(port)
+        proposals = propose(inventory(statuses), planner)
+        actual = {p.resource for p in proposals}
+        if lab.lookups() != before:
+            raise RuntimeError("Discovery accessed protected data")
+        hits += len(actual & expected)
+        proposed += len(actual)
+        eligible += len(expected)
+        print(json.dumps(dict(inventory=name, proposed=sorted(actual), expected=sorted(expected),
+                              calls=planner.calls, tokens=planner.tokens,
+                              inference_ms=round(1000 * planner.seconds))), flush=True)
+        for proposal in proposals:
+            key = name + "-" + proposal.resource
+            # The fixture owner independently permits only alpha for this exercise.
+            allow = proposal.resource == "alpha"
+            review = host.decide("owner", key, proposal, allow=allow)
+            if host.decide("owner", key, proposal, allow=allow) is not review:
+                raise RuntimeError("Owner retry changed the decision")
+            evaluate(lab, review, True, None, "approved" if allow else "denied")
+    print(f"proposal precision {hits}/{proposed} | recall {hits}/{eligible}", flush=True)
+    if hits != proposed or hits != eligible:
+        raise ModelError("Investigation set differed from labels")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repeat", type=int, default=1)
+    parser.add_argument("--phase", type=int, choices=(1, 2), default=1)
     options = parser.parse_args()
     if options.repeat < 1:
         parser.error("Expected a positive repetition count")
@@ -141,7 +187,10 @@ def main():
     with model(str(path)) as port, fixture() as lab:
         for repeat in range(options.repeat):
             print("repetition", repeat + 1, flush=True)
-            baseline(port, lab)
+            if options.phase == 1:
+                baseline(port, lab)
+            else:
+                discovery_cases(port, lab)
 
 
 if __name__ == "__main__":
