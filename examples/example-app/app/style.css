@@ -123,3 +123,18 @@ dd { margin:0; font-weight:600; text-align:right }
   .modes { margin-left:0; padding:2px }
   .modes button { font-size:13px; padding:6px 11px }
 }
+@media(min-width:801px) and (max-height:840px) {
+  .bar { height:56px }
+  .heading { margin:15px 0 }
+  h1 { font-size:32px }
+  .workspace { height:max(540px, calc(100dvh - 151px)) }
+  .graph,aside,.history { min-height:0 }
+  .canvas { min-height:0 }
+  .statbar { padding-block:12px }
+  .foot { padding-block:8px }
+  .guide,.history { padding:17px 21px }
+  .guide { overflow:auto; flex-shrink:0; max-height:82% }
+  .guide p { margin-block:9px 13px; font-size:15px }
+  .actions { margin-top:13px }
+  .log { min-height:0 }
+}
