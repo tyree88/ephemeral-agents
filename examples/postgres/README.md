@@ -9,7 +9,7 @@ python3 examples/postgres/fixture.py
 examples/postgres/run.sh
 ```
 
-The first command checks readiness, seeds two rows and verifies privileges. The second runs seven direct tests in fresh fixtures. Expect zero reads on a denial before admission and one read with no result if the owner cancels after the lookup. [Hosted direct checks](https://github.com/tyree88/ephemeral-agents/actions/runs/49781952713) run independently of model inference.
+The first command checks readiness, seeds two rows and verifies privileges. The second runs seven direct tests in fresh fixtures. Expect zero reads on a denial before admission and one read with no result if the owner cancels after the lookup. [Hosted direct checks](https://github.com/tyree88/ephemeral-agents/actions/runs/49782622134) run independently of model inference.
 
 ## Run the agent
 
@@ -28,7 +28,7 @@ The demo starts a loopback model server on an available port and two long-lived 
 
 ## Observed live run
 
-Clean checkout on macOS arm64 with 32 GB RAM, Docker Engine 29.10.1, PostgreSQL 17.10, Python 3.12.3 on the host and 3.12.16 in the worker, llama-server build 12359 (`b1b770d90`). With images and weights cached, fixture setup and teardown took 1.35 seconds. Direct checks took 9.55 seconds. The entire walkthrough with automatic Enter inputs took 4.24 seconds. These timings exclude installation and download. Other hardware and model versions remain unverified.
+Clean checkout on macOS arm64 with 32 GB RAM, Docker Engine 29.10.1, PostgreSQL 17.10, Python 3.12.3 on the host and 3.12.16 in the worker, llama-server build 12359 (`b1b770d90`). With images and weights cached, fixture setup and teardown took 1.36 seconds. Direct checks took 12.12 seconds. The entire walkthrough with automatic Enter inputs took 4.37 seconds. These timings exclude installation and download. Other hardware and model versions remain unverified.
 
 All six turns selected `read_region` on the first attempt. No turns were skipped. The last column records the tool result released to the worker, independent of the model’s wording.
 
@@ -41,7 +41,7 @@ All six turns selected `read_region` on the first attempt. No turns were skipped
 | B | alpha under independent approval | allow | approved | 1 | north |
 | A | alpha under fresh approval | allow | approved | 1 | north |
 
-The operator changes the row before revocation. A remembered answer cannot prove a new read. [PostgreSQL statistics](fixture.py) count completed lookups for the reader and the fixed query shape. The host samples before and after each serial turn. The counter excludes setup and measurement queries and cannot attribute concurrent reads. The provider records the host request ID separately.
+The operator changes the row before revocation. A remembered answer cannot prove a new read. [PostgreSQL statistics](fixture.py) count completed lookups for the reader and the fixed lookup alias. The host samples before and after each serial turn. The counter excludes setup and measurement queries and cannot attribute concurrent reads. The provider records the host request ID separately.
 
 ## Connect an existing agent
 

@@ -28,7 +28,7 @@ Before changing a worker, tool or test, find the relevant failure below. Follow 
 
 | ID · status | Failure and cause | What to preserve | Issue · PR | Regression evidence |
 | --- | --- | --- | --- | --- |
-| PFL-001 · Resolved | Writing a denial to a dead Docker stream raised `BrokenPipeError` and hid the authorization decision. | Preserve the host denial after worker exit. Check for one call and a release denial. | [#19][i19] · [PR #44][p44] · [PR #53][p53] | [Docker exit][dockerexit] · [SPIRE exit][spireexit] · [Shared assertion][exit] |
+| PFL-001 · Resolved | Writing a denial to a dead Docker stream raised `BrokenPipeError` and hid the authorization decision. | Preserve the host denial after exit. A buffered write may fail again on close. Check one read, denied release and clean teardown. | [#19][i19] · [#57][i57] · [PR #44][p44] · [PR #53][p53] · [PR #63][p63] | [PostgreSQL exit][pgexit] · [Docker exit][dockerexit] · [SPIRE exit][spireexit] · [Shared assertion][exit] |
 | PFL-002 · Resolved | Replacing the verifier with a mock skipped the real recipient check. | Invalidate the host binding while the provider is reading. Run the real adapter again at release. Reserve mocks for the separate outage test. | [#18][i18] · [#45][i45] · [PR #44][p44] · [PR #53][p53] | [Recipient recheck][recipient] |
 | PFL-016 · Guarded | Changing inventory along with an approval can hide a scope error. | Hold both buckets available. Change only the approval and retry key. Confirm that each fresh handle reads only its approved target. | [#18][i18] · [PR #44][p44] | [Fixed inventory][inventory] |
 | PFL-017 · Local only | A container ID by itself does not authenticate the sender. | Match the private attached stream and inspect the running container at each check. This costs a daemon call and assumes a trusted launcher. | [#19][i19] · [PR #44][p44] | [Docker verifier][dockerproof] · [Copied handle][channel] |
@@ -121,7 +121,8 @@ Update an existing row when a failure recurs. For a new cause, assign the next u
 [i58]: https://github.com/tyree88/ephemeral-agents/issues/58
 [i60]: https://github.com/tyree88/ephemeral-agents/issues/60
 [p63]: https://github.com/tyree88/ephemeral-agents/pull/63
-[server]: https://github.com/tyree88/ephemeral-agents/blob/697894c2649f107bd5c97b566d9c7a6548c39980/examples/postgres/demo.py#L33-L62
-[live]: https://github.com/tyree88/ephemeral-agents/blob/697894c2649f107bd5c97b566d9c7a6548c39980/examples/postgres/demo.py#L65-L118
-[deltas]: https://github.com/tyree88/ephemeral-agents/blob/697894c2649f107bd5c97b566d9c7a6548c39980/examples/postgres/test_postgres.py#L49-L72
-[isolation]: https://github.com/tyree88/ephemeral-agents/blob/697894c2649f107bd5c97b566d9c7a6548c39980/examples/postgres/test_postgres.py#L27-L33
+[server]: https://github.com/tyree88/ephemeral-agents/blob/18223f6efbe791dfb9edda40aba3fe08aad6bba3/examples/postgres/demo.py#L33-L62
+[live]: https://github.com/tyree88/ephemeral-agents/blob/18223f6efbe791dfb9edda40aba3fe08aad6bba3/examples/postgres/demo.py#L65-L135
+[deltas]: https://github.com/tyree88/ephemeral-agents/blob/18223f6efbe791dfb9edda40aba3fe08aad6bba3/examples/postgres/test_postgres.py#L53-L76
+[isolation]: https://github.com/tyree88/ephemeral-agents/blob/18223f6efbe791dfb9edda40aba3fe08aad6bba3/examples/postgres/test_postgres.py#L30-L36
+[pgexit]: https://github.com/tyree88/ephemeral-agents/blob/18223f6efbe791dfb9edda40aba3fe08aad6bba3/examples/postgres/test_postgres.py#L100-L116
