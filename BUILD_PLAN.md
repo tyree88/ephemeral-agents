@@ -122,7 +122,7 @@ Use the [parent issue](https://github.com/tyree88/ephemeral-agents/issues/1) for
 
 ### BYO · Bring Your Own Agent and the Playground
 
-[Milestone 5](https://github.com/tyree88/ephemeral-agents/milestone/5) keeps the SDK in [one example application](examples/example-app/README.md). After worker binding, the browser and database paths proceed independently until PLAY4. Keep A2A optional.
+[Milestone 5](https://github.com/tyree88/ephemeral-agents/milestone/5) ships in [PR #95](https://github.com/tyree88/ephemeral-agents/pull/95) and keeps the SDK in [one example application](examples/example-app/README.md). After worker binding, the browser and database paths proceed independently until PLAY4. Keep A2A optional.
 
 | ID | Issue | Outcome | Depends on |
 | --- | --- | --- | --- |
