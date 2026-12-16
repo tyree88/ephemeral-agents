@@ -51,11 +51,8 @@ class DockerWorker:
 
     def invoke(self, tool, message):
         request = self.exchange(message)
-        try:
-            result = tool.invoke(self.channel, request)
-        except PermissionError:
-            self.exchange(None)
-            raise
+        # A dead stream cannot acknowledge denial. Only relay authorized results.
+        result = tool.invoke(self.channel, request)
         return self.exchange(result)
 
     def close(self):
@@ -68,3 +65,22 @@ class DockerWorker:
 
 class DockerAuthorizationTests(AuthorizationCases, unittest.TestCase):
     launch = DockerWorker
+
+    def test_worker_exit_during_read_preserves_denial(self):
+        # Keep the shared pair alive for the remaining cases.
+        worker = DockerWorker()
+        self.addCleanup(worker.close)
+        self.clients = {**self.clients, 1: worker}
+
+        def stop_during_read(resource, request_id):
+            metadata = self.lab.metadata(resource, request_id)
+            docker("kill", worker.instance_id)
+            worker.process.wait(timeout=5)
+            return metadata
+
+        self.tool.provider = stop_during_read
+        with self.assertRaises(PermissionError):
+            self.read(self.approval())
+        self.assertEqual(len(self.lab.calls), 1)
+        self.assertEqual(self.auth.events[-1]["phase"], "release")
+        self.assertEqual(self.auth.events[-1]["reason"], "wrong_recipient")
