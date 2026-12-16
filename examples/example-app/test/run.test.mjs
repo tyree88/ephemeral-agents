@@ -48,3 +48,39 @@ test('a shutdown failure remains visible', async () => {
   assert.equal(run.workers.b.execution, 'Exited')
   assert.ok(run.events.some(e => e.kind === 'exitFailed'))
 })
+
+for (const timing of ['before invocation', 'before publication', 'during retirement']) {
+  test('expiry ' + timing + ' preserves terminal state and cleanup', async () => {
+    const run = new Investigation()
+    await run.begin()
+    const act = action => run.act(action, run.events.length)
+    await act('approve')
+    if (timing === 'before publication') await act('read')
+    await run.host.command('freeze', { at: 1e12 })
+    if (timing !== 'during retirement') {
+      await act(timing === 'before invocation' ? 'read' : 'publish')
+      assert.equal(run.phase, 'expired')
+    }
+    await run.expire()
+    assert.equal(run.workers.a.permission, 'Expired')
+    assert.equal(run.workers.a.execution, 'Exited')
+    assert.equal(run.workers.b.execution, 'Exited')
+    assert.equal(run.workers.a.finding, undefined)
+  })
+}
+
+test('authority outage and secret host details cannot turn into approval or a raw event', async () => {
+  const run = new Investigation()
+  await run.begin()
+  await run.act('approve', 1)
+  const read = run.host.read
+  run.host.read = async (...args) => ({
+    ...await read(...args), handle: 'sentinel', prompt: 'sentinel', raw: 'sentinel',
+  })
+  await run.host.command('fault', { kind: 'authority' })
+  await run.act('read', run.events.length)
+  assert.equal(run.phase, 'unavailable')
+  assert.equal(run.workers.a.reads, 0)
+  assert.doesNotMatch(JSON.stringify(run.events), /sentinel/)
+  await run.expire()
+})

@@ -10,6 +10,8 @@ export const actions = {
   compared: ['renew', 'finish'],
   renewed: ['readAgain'],
   delivered: ['finish'],
+  expired: ['finish'],
+  unavailable: ['finish'],
   failed: ['finish'],
   finished: [],
 }
@@ -80,15 +82,21 @@ export class Investigation {
   async read(alias, checkpoint) {
     const worker = this.workers[alias]
     const result = await this.host.read(alias, this.key(alias), 'alpha', checkpoint)
-    this.emit(result.reads ? 'allowed' : 'denied', alias, result)
+    this.claims.delete(alias)
+    const admission = { request: result.request, reason: result.reads ? 'approved' : result.reason }
+    this.emit(result.reads ? 'allowed' : 'denied', alias, admission)
     if (result.reads) {
       worker.reads += result.reads
-      this.emit('lookup', alias, result)
+      this.emit('lookup', alias, admission)
     }
-    if (result.reason === 'cancelled' && result.reads) {
-      worker.permission = 'Revoked'
-      this.emit('revoked', alias)
-      this.emit('blockedRelease', alias, result)
+    if (!result.released && result.reads) this.emit('blockedRelease', alias, result)
+    if (result.reason === 'cancelled' && result.reads) this.terminal(alias, result.reason)
+    if (result.reason === 'expired') this.terminal(alias, result.reason)
+    if (['authority_unavailable', 'verifier_unavailable'].includes(result.reason)) {
+      worker.permission = 'Unconfirmed'
+      this.emit('unavailable', alias, result)
+      this.phase = 'unavailable'
+      throw new Error('Decision unavailable')
     }
     if (result.released) {
       worker.releases++
@@ -99,6 +107,19 @@ export class Investigation {
     }
   }
 
+  terminal(alias, state) {
+    const label = { cancelled: 'Revoked', completed: 'Completed', expired: 'Expired' }[state]
+    if (!label) throw new Error('Unconfirmed state')
+    const worker = this.workers[alias]
+    if (worker.permission === label) return
+    worker.permission = label
+    if (state !== 'completed') this.emit(label.toLowerCase(), alias)
+    if (state === 'expired' && !this.closing) {
+      this.phase = 'expired'
+      throw new Error('Assignment expired')
+    }
+  }
+
   async publish(alias) {
     if (!this.claims.has(alias)) return
     const { claim, request } = this.claims.get(alias)
@@ -106,19 +127,23 @@ export class Investigation {
     const result = await this.host.command('publish', { alias, key: this.key(alias), claim, request })
     if (result.rejected) throw new Error('Invalid finding')
     const worker = this.workers[alias]
-    if (result.published) {
-      worker.finding = claim
-      worker.permission = 'Completed'
-    }
-    this.emit(result.published ? 'published' : 'withheld', alias)
+    if (result.published) worker.finding = claim
+    this.emit(result.published ? 'published' : 'withheld', alias, { request, reason: result.state })
+    this.terminal(alias, result.state)
   }
 
   async finish() {
+    this.closing = true
     clearTimeout(this.timer)
     for (const [alias, worker] of Object.entries(this.workers)) {
       if (worker.execution === 'Exited') continue
       try {
-        if (worker.permission === 'Active') await this.revoke(alias)
+        if (['Active', 'Unconfirmed'].includes(worker.permission)) await this.revoke(alias)
+      } catch {
+        worker.permission = 'Unconfirmed'
+        this.emit('unavailable', alias)
+      }
+      try {
         if (await this.host.stop(alias) !== 0) throw new Error('Unexpected exit')
         worker.execution = 'Exited'
         worker.identity = 'Retired'
@@ -135,9 +160,7 @@ export class Investigation {
 
   async revoke(alias) {
     const result = await this.host.command('cancel', { key: this.key(alias) })
-    if (result.state !== 'cancelled') throw new Error('Could not revoke')
-    this.workers[alias].permission = 'Revoked'
-    this.emit('revoked', alias)
+    this.terminal(alias, result.state)
   }
 
   async act(action, seq, cleanup = false) {
@@ -198,8 +221,10 @@ export class Investigation {
           break
       }
     } catch {
-      this.phase = 'failed'
-      this.emit('failure')
+      if (!['expired', 'unavailable'].includes(this.phase)) {
+        this.phase = 'failed'
+        this.emit('failure')
+      }
     } finally {
       this.busy = false
       this.emit('checkpoint')

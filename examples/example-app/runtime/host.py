@@ -75,7 +75,7 @@ class Host:
 
     def lookup(self, resource, request_id):
         self.reads.append(request_id)
-        result = (self.storage.lookup(resource, request_id) if self.storage
+        result = (self.storage.lookup(self.authority.events[-1]["principal"], resource, request_id) if self.storage
                   else {"region": {"alpha": "east", "beta": "west"}[resource]})
         # This local scenario commits cancellation after I/O and before release.
         if self.interrupt:
@@ -113,7 +113,7 @@ class Host:
             self.interrupt = None
         event = self.authority.events[-1]
         admitted = event["phase"] == "release"
-        reads = (self.storage.reconcile(event["request_id"], admitted) if self.storage
+        reads = (self.storage.reconcile(alias, event["request_id"], admitted) if self.storage
                  else len(self.reads) - before)
         channel.sendall(json.dumps(result).encode() + b"\n")
         if "region" in result:

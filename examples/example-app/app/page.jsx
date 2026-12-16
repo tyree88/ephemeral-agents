@@ -16,10 +16,13 @@ const steps = {
   renewed: ['Same worker, fresh permission', 'The original assignment is still revoked. A can read again using its new assignment.', ['readAgain', 'Run A again']],
   delivered: ['Review the results', 'The findings below passed the final release check. The workers are still running. Stop them and watch their identities retire.', ['finish', 'Stop workers']],
   finished: ['Investigation complete', 'Inspect the event history or start a new run to try a different decision.', ['start', 'New investigation']],
+  expired: ['The deadline passed', 'Permission expired. Any pending result for that assignment stays private. Stop the workers to end the run.', ['finish', 'Stop workers']],
+  unavailable: ['Access could not be verified', 'The tool could not reach the verifier or authority. It refused the request. Check the event for the exact reason.', ['finish', 'Stop workers']],
   failed: ['Investigation interrupted', 'The host could not verify the next step. Check the last confirmed event, then end this run.', ['finish', 'End run']],
 }
 
 const labels = {
+  expired: 'Assignment expired', unavailable: 'Decision unavailable',
   proposed: 'Discovery requested two reviews of alpha', approved: 'Owner approved both reviews',
   declined: 'Owner declined. No workers started.', started: 'Worker started', bound: 'Identity verified',
   blockedRelease: 'Region withheld from worker', granted: 'Read access granted', allowed: 'Tool permitted read', denied: 'Tool denied read',

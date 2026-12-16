@@ -11,12 +11,12 @@ class MeasuredStorage:
         self.expected = set()
         self.address = docker("inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", lab.db)
 
-    def lookup(self, resource, request_id):
-        if resource not in ("alpha", "beta") or not re.fullmatch("[0-9a-f]{24}", request_id):
+    def lookup(self, alias, resource, request_id):
+        if alias not in ("a", "b", "c") or resource not in ("alpha", "beta") or not re.fullmatch("[0-9a-f]{24}", request_id):
             raise ValueError("Invalid lookup")
         # Only the fixture operator can create the marker. The reader inherits no
         # additional table access. pg_stat_statements groups by executing role.
-        role = "ea_" + request_id
+        role = f"ea_{alias}_{request_id}"
         self.lab.admin(f"""
             CREATE ROLE {role} NOLOGIN;
             GRANT SELECT ON public.regions TO {role};
@@ -41,10 +41,11 @@ class MeasuredStorage:
         return {name.removeprefix("ea_"): int(count)
                 for name, count in (row.split("|") for row in rows.splitlines())}
 
-    def reconcile(self, request_id, admitted):
+    def reconcile(self, alias, request_id, admitted):
+        marker = f"{alias}_{request_id}"
         if admitted:
-            self.expected.add(request_id)
+            self.expected.add(marker)
         counts = self.counts()
         if counts != dict.fromkeys(self.expected, 1):
             raise RuntimeError("Unattributed, missing or duplicate database read")
-        return counts.get(request_id, 0)
+        return counts.get(marker, 0)

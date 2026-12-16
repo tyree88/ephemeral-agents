@@ -25,7 +25,10 @@ test('local owner commands stay within one run and replay has no side effects', 
   const first = await login()
   const second = await login()
   const start = async cookie => (await (await send('start', cookie, { run: null })).json()).run
-  const run = await start(first)
+  assert.equal((await send('session', first)).headers.get('set-cookie'), null)
+  const competing = await Promise.all([start(first), start(first)])
+  assert.equal(competing.filter(Boolean).length, 1)
+  const run = competing.find(Boolean)
   assert.notEqual(run, await start(second))
   const action = { run, seq: 1, action: 'deny', prompt: 'secret-sentinel' }
   assert.equal((await send('action', first, action, 'https://another.example')).status, 403)

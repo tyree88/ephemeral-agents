@@ -94,3 +94,46 @@ test.describe('shared database', () => {
     })
   }
 })
+
+for (const [index, scenario] of ['expiry', 'outage', 'shutdown'].entries()) {
+  test('render ' + scenario + ' honestly', async ({ page }) => {
+    await page.goto('http://127.0.0.1:' + (3112 + index))
+    if (process.env.PLAY_DB) await page.getByLabel('Data source').selectOption('PostgreSQL')
+    await click(page, 'Start investigation')
+    await click(page, 'Approve both')
+    await click(page, 'Run both checks')
+    if (scenario === 'outage') {
+      await expect(page.locator('.guide')).toContainText('Access could not be verified')
+      await expect(page.locator('.statbar')).toContainText('Reads 0')
+    } else {
+      await click(page, 'Publish both')
+      if (scenario === 'expiry') {
+        await expect(page.locator('.mapNode.a')).toContainText('Expired')
+        await expect(page.locator('.statbar')).toContainText('Findings 0')
+      }
+    }
+    await click(page, 'Stop workers')
+    await expect(page.locator('.mapNode.a')).toContainText(scenario === 'shutdown' ? 'Unknown' : 'Exited')
+    await expect(page.locator('.mapNode.b')).toContainText('Exited')
+  })
+}
+
+test('lost connection never replays an owner decision', async ({ page, context }) => {
+  await page.goto('/')
+  await click(page, 'Start investigation')
+  await click(page, 'Approve both')
+  await expect(page.locator('.mapNode.a')).toContainText('Active')
+  await context.setOffline(true)
+  try {
+    await expect(page.getByRole('alert')).toContainText('Connection interrupted')
+    await expect(page.getByText('Run both checks')).toBeDisabled()
+  } finally {
+    await context.setOffline(false)
+  }
+  await expect(page.getByText('Run both checks')).toBeEnabled({ timeout: 10000 })
+  await expect(page.getByText('Worker started', { exact: false })).toHaveCount(2)
+  await click(page, 'Revoke A first')
+  await click(page, 'Retry both checks')
+  await click(page, 'End run')
+  await expect(page.locator('.statbar')).toContainText('Reads 1')
+})

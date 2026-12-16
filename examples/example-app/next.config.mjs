@@ -1,1 +1,1 @@
-export default { devIndicators: false, poweredByHeader: false }
+export default { devIndicators: false, poweredByHeader: false, turbopack: { root: process.cwd() } }

@@ -27,7 +27,8 @@ test('two agents share one measured database across cancellation and reapproval'
   assert.deepEqual(observations.map(r => r.reads), [1, 1, 0, 1, 1])
   assert.deepEqual(observations.map(r => r.matchesEast), [true, true, undefined, true, true])
   const counts = await host.command('counts')
-  assert.deepEqual(counts, Object.fromEntries(observations.filter(r => r.released).map(r => [r.request, 1])))
+  assert.deepEqual(counts, Object.fromEntries(observations.flatMap((r, i) =>
+    r.released ? [[(i % 2 ? 'b_' : 'a_') + r.request, 1]] : [])))
   assert.equal((await read('a', 'first')).reads, 0)
   assert.equal((await read('a', 'parallel')).reads, 1)
   assert.ok((await approve('a', 'race')).approved)
