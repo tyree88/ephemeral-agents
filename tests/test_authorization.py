@@ -189,3 +189,43 @@ class AuthorizationTests(unittest.TestCase):
 
     def test_cancel_only_one_assignment(self):
         self.assertEqual(self.cancellation_sequence(), [1, 0, 1, 1])
+
+    def test_cancellation_during_read_withholds_result(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+
+        entered, resume = Event(), Event()
+        handle = self.approval()
+
+        def paused_read(resource, request_id):
+            result = self.lab.metadata(resource, request_id)
+            entered.set()
+            self.assertTrue(resume.wait(5))
+            return result
+
+        self.tool.provider = paused_read
+        with ThreadPoolExecutor(1) as executor:
+            future = executor.submit(self.read, handle)
+            try:
+                self.assertTrue(entered.wait(5))
+                self.auth.close(self.owner, handle, "cancelled")
+            finally:
+                resume.set()
+            with self.assertRaises(PermissionError):
+                future.result(timeout=5)
+        self.assertEqual(len(self.lab.calls), 1)
+        release = self.auth.events[-1]
+        self.assertEqual(release["phase"], "release")
+        self.assertEqual(release["request_id"], self.lab.calls[0][1])
+        self.assertEqual(release["reason"], "cancelled")
+
+    def test_recipient_is_reverified(self):
+        def changed_binding(resource, request_id):
+            self.channels[self.clients[1].channel] = self.b
+            return self.lab.metadata(resource, request_id)
+
+        self.tool.provider = changed_binding
+        with self.assertRaises(PermissionError):
+            self.read(self.approval())
+        self.assertEqual(len(self.lab.calls), 1)
+        self.assertEqual(self.auth.events[-1]["decision"], "deny")

@@ -109,6 +109,8 @@ class Authority:
                 reason = "unknown_assignment"
             elif worker != assignment.request.worker:
                 reason = "wrong_worker"
+            elif phase == "release" and worker != assignment.request.recipient:
+                reason = "wrong_recipient"
             elif assignment.status(self.clock()) != "active":
                 reason = assignment.state
             elif action != assignment.request.action or resource != assignment.request.resource:
@@ -135,11 +137,16 @@ class MetadataTool:
 
         handle, action, resource = message["handle"], message["action"], message["resource"]
         request_id = secrets.token_hex(12)
-        try:
-            worker = self.verify(channel)
-            self.authority.authorize(worker, handle, action, resource, request_id, "invoke")
-        except OSError:
-            raise PermissionError("Access denied") from None
 
+        def check(phase):
+            try:
+                worker = self.verify(channel)
+                self.authority.authorize(worker, handle, action, resource, request_id, phase)
+            except OSError:
+                raise PermissionError("Access denied") from None
+
+        check("invoke")
+        # Never hold the authority lock across I/O. Cancellation may win before release.
         metadata = self.provider(resource, request_id)
+        check("release")
         return {"region": metadata["region"]}
