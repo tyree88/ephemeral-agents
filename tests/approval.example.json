@@ -1,0 +1,8 @@
+{
+  "worker": "worker-a",
+  "action": "metadata.read",
+  "resource": "alpha",
+  "recipient": "worker-a",
+  "duration": 300,
+  "request_key": "review-1"
+}
