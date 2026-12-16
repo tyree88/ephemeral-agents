@@ -1,0 +1,30 @@
+{
+  "name": "ephemeral-agents-playground",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs --dev",
+    "build": "next build",
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.mjs && PYTHONPATH=../..:runtime python3 test/relay.py",
+    "guided": "node guided.mjs",
+    "browser": "playwright test",
+    "postgres": "node --test test/postgres.mjs && PYTHONPATH=../..:runtime python3 test/attribution.py",
+    "live": "node --test test/live.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/dm-sans": "5.3.1",
+    "@fontsource/ibm-plex-mono": "5.3.2",
+    "@xyflow/react": "13.1.0",
+    "ai": "7.1.7",
+    "lucide-react": "1.93.0",
+    "next": "16.5.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0"
+  }
+}

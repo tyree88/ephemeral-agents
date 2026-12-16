@@ -103,6 +103,17 @@ class AuthorizationCases:
             self.read(*args, **kwargs)
         self.assertEqual(len(self.lab.calls), before)
 
+    def test_only_host_selects_status_projection(self):
+        def provider(resource, request_id):
+            return {"status": 2, "region": "east", "private": "hidden"}
+
+        self.tool = MetadataTool(self.auth, self.host.verify, provider, field="status")
+        handle = self.approval()
+        self.denied(handle, field="region")
+        self.assertEqual(self.read(handle), {"status": 2})
+        with self.assertRaises(ValueError):
+            MetadataTool(self.auth, self.host.verify, provider, field="private")
+
     def test_scope_and_filter(self):
         handle = self.approval()
         self.assertEqual(self.read(handle), {"region": "east"})

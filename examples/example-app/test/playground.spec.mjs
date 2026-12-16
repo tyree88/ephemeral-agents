@@ -1,0 +1,242 @@
+import { test, expect } from '@playwright/test'
+
+async function click(page, name) {
+  await page.getByRole('button', { name, exact: true }).click()
+  if (['Stop workers', 'End run', 'Deny request'].includes(name)) {
+    // Both exit events can arrive before the host removes the Docker network.
+    await expect(page.getByRole('button', { name: 'New investigation' })).toBeEnabled({ timeout: 15000 })
+    await expect(page.locator('.log')).not.toContainText('Fixture cleanup unconfirmed')
+  }
+}
+
+async function visibleMap(page) {
+  const nodes = page.locator('.mapNode')
+  await expect(nodes).toHaveCount(5)
+  for (const node of await nodes.all()) {
+    await expect(node).toBeVisible()
+    await expect(node).toBeInViewport({ ratio: 0.95 })
+  }
+}
+
+test('guided comparison stays visible across replay, resize and fresh approval', async ({ page }) => {
+  await page.goto('/')
+  await visibleMap(page)
+  await click(page, 'Start investigation')
+  await click(page, 'Approve both')
+  await click(page, 'Run both checks')
+  await click(page, 'Revoke Agent A')
+  await expect(page.locator('.mapNode.a')).toContainText('Revoked')
+  await page.reload()
+  await expect(page.locator('.mapNode.a')).toContainText('Revoked')
+  await visibleMap(page)
+  await expect(page.getByText('Worker started', { exact: false })).toHaveCount(2)
+  await page.locator('.mapNode.a').focus()
+  await page.keyboard.press('Enter')
+  for (const state of ['Running', 'Verified', 'Revoked']) {
+    await expect(page.getByRole('dialog')).toContainText(state)
+  }
+  await page.keyboard.press('Escape')
+  await click(page, 'Retry both checks')
+  await expect(page.locator('.statbar')).toContainText('Reads 3')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await visibleMap(page)
+  await click(page, 'Reapprove A')
+  await click(page, 'Run A again')
+  await click(page, 'Stop workers')
+  await expect(page.locator('.statbar')).toContainText('Running 0')
+  await expect(page.locator('.statbar')).toContainText('Reads 4')
+  await expect(page.locator('.statbar')).toContainText('Findings 2')
+  await expect(page.locator('.mapNode.a')).toContainText('Exited')
+  await expect(page.locator('.mapNode.b')).toContainText('Exited')
+})
+
+test('a denied proposal and a new run share no workers or event history', async ({ page }) => {
+  await page.goto('/')
+  await click(page, 'Start investigation')
+  await click(page, 'Deny request')
+  await expect(page.locator('.log')).toContainText('No workers started')
+  await click(page, 'New investigation')
+  await expect(page.locator('.log')).not.toContainText('No workers started')
+  await click(page, 'Approve both')
+  await click(page, 'Revoke A first')
+  await click(page, 'Retry both checks')
+  await click(page, 'End run')
+  await expect(page.locator('.statbar')).toContainText('Reads 1')
+})
+
+test.describe('shared database', () => {
+  test.skip(!process.env.PLAY_DB, 'Requires Docker')
+  for (const race of [false, true]) {
+    test(race ? 'cancel in SQL release gap' : 'compare actual SQL reads', async ({ page }) => {
+      await page.goto('/')
+      await page.getByLabel('Data source').selectOption('PostgreSQL')
+      await click(page, 'Start investigation')
+      await click(page, 'Approve both')
+      if (race) {
+        await click(page, 'Try revoking A during the lookup')
+        await expect(page.locator('.log')).toContainText('Region withheld from worker')
+        await expect(page.locator('.worker').first()).toContainText('Revoked')
+      } else {
+        await click(page, 'Run both checks')
+        await click(page, 'Revoke Agent A')
+        await click(page, 'Retry both checks')
+        await click(page, 'Reapprove A')
+        await click(page, 'Run A again')
+      }
+      await click(page, 'Stop workers')
+      await expect(page.locator('.log')).toContainText('Worker exited')
+      await expect(page.locator('.statbar')).toContainText('Running 0')
+      await expect(page.locator('.statbar')).toContainText('Reads ' + (race ? 2 : 4))
+      await expect(page.locator('.statbar')).toContainText('Findings ' + (race ? 1 : 2))
+      const trace = (await page.locator('pre').allTextContents()).map(line => JSON.parse(line)).reverse()
+      const lookups = trace.filter(e => e.kind === 'lookup')
+      expect(lookups.map(e => e.alias)).toEqual(race ? ['a','b'] : ['a','b','b','a'])
+      expect(new Set(lookups.map(e => e.request)).size).toBe(lookups.length)
+      expect(trace.filter(e => e.kind === 'exited')).toHaveLength(2)
+      expect(trace.filter(e => e.kind === 'started')).toHaveLength(2)
+      expect(JSON.stringify(trace)).not.toMatch(/sentinel|private-a|handle|password|prompt/)
+    })
+  }
+})
+
+for (const [index, scenario] of ['expiry', 'outage', 'shutdown'].entries()) {
+  test('render ' + scenario + ' honestly', async ({ page }) => {
+    await page.goto('http://127.0.0.1:' + (3112 + index))
+    if (process.env.PLAY_DB) await page.getByLabel('Data source').selectOption('PostgreSQL')
+    await click(page, 'Start investigation')
+    await click(page, 'Approve both')
+    await click(page, 'Run both checks')
+    if (scenario === 'outage') {
+      await expect(page.locator('.guide')).toContainText('Access could not be verified')
+      await expect(page.locator('.statbar')).toContainText('Reads 0')
+    } else {
+      await click(page, 'Publish both')
+      if (scenario === 'expiry') {
+        await expect(page.locator('.mapNode.a')).toContainText('Expired')
+        await expect(page.locator('.statbar')).toContainText('Findings 0')
+      }
+    }
+    await click(page, 'Stop workers')
+    await expect(page.locator('.mapNode.a')).toContainText(scenario === 'shutdown' ? 'Unknown' : 'Exited')
+    await expect(page.locator('.mapNode.b')).toContainText('Exited')
+  })
+}
+
+test('lost connection never replays an owner decision', async ({ page, context }) => {
+  await page.goto('/')
+  await click(page, 'Start investigation')
+  await click(page, 'Approve both')
+  await expect(page.locator('.mapNode.a')).toContainText('Active')
+  await context.setOffline(true)
+  try {
+    await expect(page.locator('.guide [role=alert]')).toContainText('Connection interrupted')
+    // The connection may drop between A's registration and B's startup.
+    await expect(page.locator('.guide .primary')).toBeDisabled()
+  } finally {
+    await context.setOffline(false)
+  }
+  await expect(page.getByText('Run both checks')).toBeEnabled({ timeout: 10000 })
+  await expect(page.getByText('Worker started', { exact: false })).toHaveCount(2)
+  await click(page, 'Revoke A first')
+  await click(page, 'Retry both checks')
+  await click(page, 'End run')
+  await expect(page.locator('.statbar')).toContainText('Reads 1')
+})
+
+for (const variant of ['Qwen', 'QwenChanged']) {
+  test('live browser run with ' + variant, async ({ page }) => {
+    test.skip(!process.env.PLAY_LIVE, 'Requires Docker and pinned local Qwen')
+    test.setTimeout(100000)
+    await page.goto('/')
+    await click(page, 'Live Qwen')
+    await page.getByLabel('Test data').selectOption(variant)
+    await click(page, 'Start investigation')
+    await click(page, 'Approve both')
+    for (const name of ['Run both checks', 'Revoke Agent A', 'Retry both checks', 'Reapprove A', 'Run A again']) {
+      await click(page, name)
+    }
+    const label = variant === 'Qwen' ? 'Matches east' : 'Outside east'
+    await expect(page.locator('.worker').first()).toContainText(label)
+    await expect(page.locator('.worker').last()).toContainText(label)
+    await click(page, 'Stop workers')
+    await expect(page.locator('.mapNode.b')).toContainText('Exited')
+    const trace = (await page.locator('pre').allTextContents()).map(line => JSON.parse(line)).reverse()
+    const ids = kind => trace.filter(e => e.kind === kind).map(e => e.request)
+    expect(ids('selected')).toHaveLength(5)
+    expect(ids('denied')).toHaveLength(1)
+    expect(ids('lookup')).toHaveLength(4)
+    expect(ids('released')).toEqual(ids('lookup'))
+    expect(ids('assessed')).toEqual(ids('released'))
+    expect(ids('published')).toEqual(ids('lookup').slice(-2))
+    expect(trace.every(e => e.mode === 'Qwen' && e.provider === 'PostgreSQL')).toBe(true)
+    expect(JSON.stringify(trace)).not.toMatch(/private-a|handle|prompt|password|gguf|127.0.0.1/)
+  })
+}
+
+test('guided specialists retain their scope across refresh and change jobs only on a new run', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('combobox', { name: 'Example', exact: true }).selectOption('release')
+  await click(page, 'Start investigation')
+  await click(page, 'Approve both')
+  await click(page, 'Run both checks')
+  await click(page, 'Revoke Agent A')
+  await page.reload()
+  await expect(page.locator('h1')).toHaveText('Release readiness')
+  await click(page, 'Retry both checks')
+  await expect(page.locator('.log')).toContainText('access revoked')
+  await expect(page.locator('.outcome')).toHaveCount(0)
+  await expect(page.locator('.worker').last()).toContainText('Backup stale')
+  await expect(page.locator('.worker').first()).not.toContainText('Build passed')
+  await click(page, 'Reapprove A')
+  await click(page, 'Run A again')
+  await expect(page.locator('.outcome')).toContainText('over 24 hours')
+  await expect(page.locator('.worker').first()).toContainText('Build passed')
+  await click(page, 'Stop workers')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByLabel('Next example').selectOption('order')
+  await click(page, 'New investigation')
+  await click(page, 'Approve both')
+  await page.locator('.worker').first().click()
+  await expect(page.getByRole('dialog')).toContainText('metadata.read / stock')
+  await expect(page.getByRole('dialog')).toContainText('Reads · worker lifetime')
+  await page.keyboard.press('Escape')
+  await click(page, 'Run both checks')
+  await click(page, 'Publish both')
+  await expect(page.locator('.outcome')).toContainText('cannot ship today')
+  await expect(page.locator('.worker').first()).toContainText('Low stock')
+  await expect(page.locator('.worker').last()).toContainText('Slot open')
+  await expect(page.locator('.log')).not.toContainText('"example": "release"')
+  await click(page, 'Stop workers')
+  await expect(page.locator('.statbar')).toContainText('Running 0')
+  await expect(page.locator('.outcome')).toContainText('Fewer than 3')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})
+
+test('phone users can start an order from the first screen', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  await page.getByRole('combobox', { name: 'Example' }).selectOption('order')
+  await expect(page.locator('h1')).toHaveText('Order fulfillment')
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await expect(page.getByRole('button', { name: 'Start investigation' })).toBeInViewport({ ratio: 1 })
+})
+
+test('replay shows revocation before withholding and preserves an incomplete review', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('combobox', { name: 'Example' }).selectOption('order')
+  await click(page, 'Start investigation')
+  await click(page, 'Approve both')
+  await click(page, 'Try revoking A during the lookup')
+  await click(page, 'Stop workers')
+  await page.reload()
+  await expect(page.locator('.log')).toContainText('Status withheld from worker')
+  const trace = (await page.locator('pre').allTextContents()).map(line => JSON.parse(line)).reverse()
+  const revoked = trace.find(e => e.kind === 'revoked')
+  const blocked = trace.find(e => e.kind === 'blockedRelease')
+  expect(revoked.seq).toBeLessThan(blocked.seq)
+  expect(blocked.workers.a).toMatchObject({ permission: 'Revoked', reads: 1, releases: 0 })
+  await expect(page.locator('.guide')).toContainText('A received no data')
+  await expect(page.locator('.outcome')).toHaveCount(0)
+  await expect(page.getByLabel('Next example')).toHaveValue('order')
+})

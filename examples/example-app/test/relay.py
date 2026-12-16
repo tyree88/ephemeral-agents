@@ -1,0 +1,72 @@
+"""Inject transport and inference failures without downloading model weights."""
+
+import json
+import socket
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+from unittest.mock import patch
+
+from host import Host
+from live import ModelError
+
+
+class RelayTests(unittest.TestCase):
+    def setUp(self):
+        cleanup = ExitStack()
+        self.addCleanup(cleanup.close)
+        self.host = Host(None, cleanup)
+        self.host.port = 1
+        server, client = socket.socketpair()
+        for sock in [server, client]:
+            cleanup.enter_context(sock)
+            sock.settimeout(2)
+        self.host.channels["a"] = server
+        self.host.approve("a", "alpha", "first")
+        self.client = client
+        self.pool = cleanup.enter_context(ThreadPoolExecutor(1))
+        self.model = cleanup.enter_context(patch("live.Session")).return_value
+        self.model.select.return_value = {"resource": "alpha"}
+
+    def exchange(self, message):
+        self.client.sendall(json.dumps(message).encode() + b"\n")
+        return self.host.receive(self.client)
+
+    def start(self):
+        future = self.pool.submit(self.host.read, "a", "first")
+        selected = self.exchange({"select": "alpha"})
+        self.assertEqual(self.exchange(selected), {"region": "east"})
+        return future
+
+    def test_disconnect_after_release(self):
+        future = self.start()
+        self.client.close()
+        result = future.result()
+        self.assertEqual(result["reads"], 1)
+        self.assertTrue(result["released"] and result["disconnected"])
+        with self.assertRaises(PermissionError):
+            self.host.publish("a", "first", True, result["request"])
+
+    def test_omitted_call_and_wrong_selection_are_not_denials(self):
+        self.model.select.side_effect = [ModelError("Invalid or missing tool call"), {"resource": "beta"}]
+        for _ in range(2):
+            future = self.pool.submit(self.host.read, "a", "first")
+            self.assertEqual(self.exchange({"select": "alpha"}), {"inconclusive": True})
+            result = future.result()
+            self.assertEqual(result, {"reads": 0, "released": False, "inference": "invalid_selection"})
+
+    def test_bad_assessment_never_publishes(self):
+        self.model.compare.side_effect = [ModelError("Late model reply"), False]
+        for reason in ("timeout", "invalid_reply"):
+            future = self.start()
+            self.assertEqual(self.exchange({"compare": "east"}), {"inconclusive": True})
+            result = future.result()
+            self.assertEqual(result["inference"], reason)
+            self.assertEqual(result["reads"], 1)
+            self.assertTrue(result["released"])
+            with self.assertRaises(PermissionError):
+                self.host.publish("a", "first", True, result["request"])
+
+
+if __name__ == "__main__":
+    unittest.main()
