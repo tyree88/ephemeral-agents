@@ -9,7 +9,8 @@
 1. **First change.** A1, P1 and A2–A6. Demonstrate one authorized read and one denied target with provider call counts. Use fixture identities only. This is a development slice, not a security demonstration.
 2. **Local release.** A7–A12 and P2–P3. Exercise the protected tool directly using independently authenticated clients. Require T1–T9 before marking the release complete. P4 governs public distribution.
 3. **Portability.** R1–R2. Reuse the suite with another identity source and launcher. Report only environments exercised.
-4. **Optional examples.** B covers A2A commissioning, C covers a draft-based token exchange and G covers GKE. Pick each independently. No example gates the local release.
+4. **Optional SPIFFE/SPIRE.** S1–S8 exercise workload identity on a single trusted host.
+5. **Optional examples.** B covers A2A commissioning, C covers a draft-based token exchange and G covers GKE. Pick each independently. No example gates the local release.
 
 ## Task map
 
@@ -49,6 +50,21 @@ Use the [parent issue](https://github.com/tyree88/ephemeral-agents/issues/1) for
 |---|---|---|---|
 | [#18](https://github.com/tyree88/ephemeral-agents/issues/18) | R1 | P2 | Package the same behavioral tests for any launcher and identity verifier. | Run locally without cloud, container or provider SDK dependencies. Change the approval with inventory fixed and verify a different fresh assignment. |
 | [#19](https://github.com/tyree88/ephemeral-agents/issues/19) | R2 | R1 | Select a second runtime with independent worker proof. A container runtime or G5 can supply this target. | Run the same suite and fixture on both. Compare decisions, caller binding and provider call counts with no platform branches in policy. Publish coverage only for targets tested. |
+
+### S · Optional SPIFFE/SPIRE identity
+
+[Run the lab](lab/README.md) · [Milestone](https://github.com/tyree88/ephemeral-agents/milestone/1)
+
+| Issue | ID | Depends | Change |
+|---|---|---|---|
+| [#45](https://github.com/tyree88/ephemeral-agents/issues/45) | S1 | R2 | Centralize host binding and cleanup |
+| [#46](https://github.com/tyree88/ephemeral-agents/issues/46) | S2 | S1 | Separate execution binding from workload identity |
+| [#47](https://github.com/tyree88/ephemeral-agents/issues/47) | S3 | S2 | Boot and tear down a disposable SPIRE lab |
+| [#48](https://github.com/tyree88/ephemeral-agents/issues/48) | S4 | S3 | Verify tool and worker X.509-SVIDs |
+| [#49](https://github.com/tyree88/ephemeral-agents/issues/49) | S5 | S4 | Use authenticated channels at the protected tool |
+| [#50](https://github.com/tyree88/ephemeral-agents/issues/50) | S6 | S5 | Replay shared cases against SPIRE |
+| [#51](https://github.com/tyree88/ephemeral-agents/issues/51) | S7 | S6 | Verify renewal, cancellation and replacement |
+| [#52](https://github.com/tyree88/ephemeral-agents/issues/52) | S8 | S7 | Record evidence, pitfalls and the architecture diagram |
 
 ### B · Create specialists dynamically over A2A
 

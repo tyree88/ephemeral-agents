@@ -30,7 +30,7 @@ Start with [the example approval](tests/approval.example.json), then follow [the
 
 ## What cancellation changes
 
-This redacted trace comes from [the cancellation test](tests/test_authorization.py#L189-L233). Both workers stay online. The operator approves three assignments for `metadata.read` on `alpha` at time zero. Each lasts up to 300 seconds. The local example uses opaque handles and a simulated clock. It needs no OAuth issuer.
+This redacted trace comes from [the cancellation test](tests/test_authorization.py#L179-L225). Both workers stay online. The operator approves three assignments for `metadata.read` on `alpha` at time zero. Each lasts up to 300 seconds. The local example uses opaque handles and a simulated clock. It needs no OAuth issuer.
 
 | Elapsed | Caller | Assignment | Decision | New provider calls |
 | ---: | --- | --- | --- | ---: |
@@ -42,15 +42,23 @@ This redacted trace comes from [the cancellation test](tests/test_authorization.
 
 The table replaces random audit references with numbers and groups invocation and release by request ID. The same ID connects a decision to the provider call. Handles, raw messages and provider payloads stay out of the audit log.
 
-**Why check twice?** Cancellation before admission stops the call. Cancellation during a read can still prevent delivery. The [in-flight test](tests/test_authorization.py#L235-L260) pauses the provider, cancels the assignment and verifies that one call occurred and no result escaped.
+**Why check twice?** Cancellation before admission stops the call. Cancellation during a read can still prevent delivery. The [in-flight test](tests/test_authorization.py#L226-L251) pauses the provider, cancels the assignment and verifies that one call occurred and no result escaped.
 
-With the test-only snapshot of permissions at approval time, the four reads make `1, 1, 1, 1` calls. Checking current state changes that to `1, 0, 1, 1`. The [scope test](tests/test_authorization.py#L115-L127) separately verifies that substituting `beta` for `alpha` adds zero calls.
+With the test-only snapshot of permissions at approval time, the four reads make `1, 1, 1, 1` calls. Checking current state changes that to `1, 0, 1, 1`. The [scope test](tests/test_authorization.py#L105-L117) separately verifies that substituting `beta` for `alpha` adds zero calls.
 
 ## How the local tool works
 
-![The same 16 tests launch either two local processes or two Docker containers. Both paths check the live assignment before storage access and before releasing the region.](docs/offline.svg)
+![Three worker launchers use one metadata tool. SPIRE issues identities on the optional TLS path. The tool checks the host binding and the live assignment before reading storage and before returning the region.](docs/offline.svg)
 
-The **blue** suite runs once per launcher. The **gray** process pair and **amber** Docker pair each send requests to the same **green** tool. The **red** authority checks the assignment before the read and again before releasing the region.
+The **amber** SPIRE path adds mutual TLS. All paths reach the **green** tool, which checks the **blue** host binding and **red** assignment authority twice, before reading and before releasing the region. The host owns the worker alias. The owner approves its scope.
+
+### Optional SPIFFE/SPIRE lab
+
+With Docker running Linux containers, run `./lab/run.sh` from the repository root. Allow time for image downloads, registration and real certificate rotation. See the [lab guide](lab/README.md) for setup, privileges and teardown.
+
+**Can a replacement use a previous worker’s approval?** The lab gives it the same SPIFFE ID and a fresh execution binding. The old handle is denied with zero new provider calls. A new approval succeeds. When the original process instead renews its X.509-SVID and reconnects, its active assignment still works at second 299 and expires at 300. Cancelled access stays closed. [Lifecycle tests](lab/spire_cases.py)
+
+The certificate clock is real. Assignment time is simulated. The lab trusts a single host, its private sockets and Unix user assignments. It does not demonstrate remote process identity across hosts.
 
 ### Repeat the checks with Docker
 
@@ -60,23 +68,23 @@ Use Python 3.12 on a Unix host with a running Docker engine configured for Linux
 python3 -m unittest discover -s tests -p docker_suite.py -v
 ```
 
-Expect **16 shared tests** in each run and **one extra Docker test** for worker exit. Both launchers use [the same approval](tests/approval.example.json), synthetic inventory and [policy](authorization.py). The workers relay test messages. The host runs the tool, controls the streams and verifies the caller.
+All three launchers run **16 shared tests** against [the same approval](tests/approval.example.json), synthetic inventory and [policy](authorization.py). The host runs the tool and the workers relay test messages.
 
-| Check | Python processes | Docker containers |
-| --- | --- | --- |
-| Proof checked at invocation and release | Private pipe and live child | Attached stream and running container ID |
-| B presents A's handle | `wrong_worker`, zero reads | `wrong_worker`, zero reads |
-| New approval for unchanged inventory | Fresh handle reads only `beta` | Fresh handle reads only `beta` |
-| Provider calls across cancellation | `1, 0, 1, 1` | `1, 0, 1, 1` |
-| Worker exits during provider call | Exit test only runs on Docker | One call, release denied |
+| Check | Python processes | Docker containers | SPIRE lab |
+| --- | --- | --- | --- |
+| Tests passed locally | 17 including binding | 17 including exit | 23 including TLS and lifecycle |
+| Caller proof | Pipe and live child | Stream and live container ID | Mutual TLS, private socket and live child |
+| B presents A’s handle | Deny, zero reads | Deny, zero reads | Deny, zero reads |
+| Fresh approval on fixed inventory | Only beta | Only beta | Only beta |
+| Calls across cancellation | `1, 0, 1, 1` | `1, 0, 1, 1` | `1, 0, 1, 1` |
 
 To try another launcher, reuse [AuthorizationCases](tests/test_authorization.py) with a host-side adapter like [DockerWorker](tests/docker_suite.py). Supply distinct instance IDs and private channels, verify channel ownership and liveness, relay requests and results, and clean up the pair. Keep runtime decisions outside the policy.
 
-### Pitfalls from the second runtime
+### Pitfalls across runtimes
 
 - **A container ID alone proves too little.** The host attaches to the container it created and checks its running state on each decision. This costs an extra Docker inspection per check and assumes a trusted daemon. The containers have no network or Docker socket. This exercise leaves the policy on the same host.
-- **A denial can get lost during delivery.** When we stopped a container mid-read, sending a denial down its closed stream raised `BrokenPipeError`. The Docker adapter now relays only authorized results. The [exit test](tests/docker_suite.py#L69-L86) checks that the host still sees the denial.
-- **A mock can skip the behavior under test.** The recipient test now swaps actual worker bindings during a read. Both adapters have to verify the channel again before release. Outages remain simulated.
+- **A denial can get lost during delivery.** When we stopped a container mid-read, sending a denial down its closed stream raised `BrokenPipeError`. The Docker adapter now relays only authorized results. The [exit test](tests/docker_suite.py#L77-L91) checks that the host still sees the denial.
+- **A mock can skip the behavior under test.** The recipient test now removes the active binding during a read. Both adapters have to verify the channel again before release. Outages remain simulated.
 
 ### Integrating an existing agent
 
@@ -110,14 +118,15 @@ The [A2A example in the build plan](BUILD_PLAN.md#b--create-specialists-dynamica
 
 ## What has been verified
 
-[All nine acceptance scenarios](SPEC.md#testing-decisions) run on both launchers. [GitHub Actions](https://github.com/tyree88/ephemeral-agents/actions/workflows/offline.yml) runs the offline process suite. The Docker run is opt-in. Time, provider responses, owner permissions and outages are simulated.
+[All nine acceptance scenarios](SPEC.md#testing-decisions) run on all three launchers. [GitHub Actions](https://github.com/tyree88/ephemeral-agents/actions/workflows/offline.yml) runs the offline process suite. Docker and SPIRE runs are opt-in. Time, provider responses, owner permissions and outages are simulated.
 
 | Progress | Work | Evidence or next decision |
 | --- | --- | --- |
 | 🟦 Merged | [Local authorization #42](https://github.com/tyree88/ephemeral-agents/pull/42) | Two workers, scoped reads, cancellation and result filtering |
 | 🟩 Verified | [CI #15](https://github.com/tyree88/ephemeral-agents/issues/15) · [Trace #16](https://github.com/tyree88/ephemeral-agents/issues/16) | Clean checkout and the cancellation comparison above |
 | 🟨 Maintainer review | [Distribution #17](https://github.com/tyree88/ephemeral-agents/issues/17) | Choose licensing terms and approve publication |
-| 🟩 Verified locally | [Portability #18](https://github.com/tyree88/ephemeral-agents/issues/18) · [#19](https://github.com/tyree88/ephemeral-agents/issues/19) | Repeat the same suite with another launcher and identity verifier |
+| 🟩 Verified locally | [Portability #18](https://github.com/tyree88/ephemeral-agents/issues/18) · [#19](https://github.com/tyree88/ephemeral-agents/issues/19) | Shared tests pass on process and Docker workers |
+| 🟩 Verified locally | [SPIFFE/SPIRE #45–52](https://github.com/tyree88/ephemeral-agents/milestone/1) | Renewal preserves scope. Replacement needs approval. |
 
 [GKE workload identity](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/workload-identity) and the [OAuth Workload Authorization Grant draft](https://datatracker.ietf.org/doc/html/draft-carleton-workload-authz-grant-02) are optional experiments. A2A, cloud identities and OAuth token exchange remain untested.
 
