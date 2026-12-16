@@ -12,20 +12,21 @@ from scenario import IssuanceSnapshot, LocalWorker, Scenario
 EXAMPLE = json.loads(Path(__file__).with_name("approval.example.json").read_text())
 
 
-class ProviderTests(unittest.TestCase):
+class AuthorizationCases:
+    """Supply a host-side launcher and run the same assertions on each runtime."""
+
+
     def test_provider_itself_allows_both_buckets(self):
         lab = Scenario()
         for bucket in ("alpha", "beta"):
             self.assertIn("private", lab.metadata(bucket, "sample"))
         self.assertEqual(len(lab.calls), 2)
 
-
-class AuthorizationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.clients = {}
         for number in (1, 2):
-            client = LocalWorker()
+            client = cls.launch()
             cls.addClassCleanup(client.close)
             cls.clients[number] = client
 
@@ -40,8 +41,13 @@ class AuthorizationTests(unittest.TestCase):
             ("backup", self.a, "alpha"),
         }
         self.auth = Authority(self.permissions, self.lab.clock)
-        self.channels = {self.clients[1].channel: self.a, self.clients[2].channel: self.b}
-        self.tool = MetadataTool(self.auth, self.channels.get, self.lab.metadata)
+        self.tool = MetadataTool(self.auth, self.verify, self.lab.metadata)
+
+    def verify(self, channel):
+        for number, principal in enumerate(self.lab.workers, start=1):
+            if self.clients[number].proves(channel):
+                return principal
+        return None
 
     def test_bounded_request(self):
         for key, values in {
@@ -56,7 +62,6 @@ class AuthorizationTests(unittest.TestCase):
             for value in values:
                 with self.subTest(key=key, value=value), self.assertRaises((TypeError, ValueError)):
                     self.approval(**{key: value})
-
 
     def test_approval_requires_owner_scope(self):
         for owner, change in [
@@ -83,6 +88,16 @@ class AuthorizationTests(unittest.TestCase):
             self.auth.approve(self.owner, **beta)
         other = self.auth.approve(self.owner, **dict(beta, request_key="second"))
         self.assertNotEqual(first, other)
+
+    def test_new_approval_changes_scope_with_inventory_fixed(self):
+        first = self.approval()
+        self.denied(first, resource="beta")
+        second = self.approval(resource="beta", request_key="review-2")
+        self.assertNotEqual(first, second)
+        self.denied(second, resource="alpha")
+        self.assertEqual(self.read(second, resource="beta"), {"region": "west"})
+        self.assertEqual(self.read(first), {"region": "east"})
+        self.assertEqual([target for target, _ in self.lab.calls], ["beta", "alpha"])
 
     def approval(self, **changes):
         return self.auth.approve(self.owner, **{**EXAMPLE, **changes})
@@ -160,10 +175,12 @@ class AuthorizationTests(unittest.TestCase):
             self.assertNotIn(value, json.dumps(events))
 
     def test_channel_identity_is_independent_of_handle(self):
-        self.assertNotEqual(self.clients[1].process.pid, self.clients[2].process.pid)
+        self.assertNotEqual(self.clients[1].instance_id, self.clients[2].instance_id)
         first = self.approval()
         second = self.approval(worker=self.b, recipient=self.b, request_key="second")
         self.denied(first, channel=2)
+        self.assertEqual(self.auth.events[-1]["principal"], self.b)
+        self.assertEqual(self.auth.events[-1]["reason"], "wrong_worker")
         self.denied(first, channel=2, worker=self.a)
         self.assertEqual(self.auth.events[-1]["reason"], "malformed_request")
         with self.assertRaises(PermissionError):
@@ -207,7 +224,7 @@ class AuthorizationTests(unittest.TestCase):
         attempt(primary)
         attempt(sibling, channel=2)
         attempt(independent)
-        self.assertTrue(all(client.process.is_alive() for client in self.clients.values()))
+        self.assertTrue(all(client.proves(client.channel) for client in self.clients.values()))
         return deltas
 
     def test_cancel_only_one_assignment(self):
@@ -255,7 +272,7 @@ class AuthorizationTests(unittest.TestCase):
 
     def test_recipient_is_reverified(self):
         def changed_binding(resource, request_id):
-            self.channels[self.clients[1].channel] = self.b
+            self.tool.verify = lambda channel: self.b
             return self.lab.metadata(resource, request_id)
 
         self.tool.provider = changed_binding
@@ -264,3 +281,7 @@ class AuthorizationTests(unittest.TestCase):
         self.assertEqual(len(self.lab.calls), 1)
         self.assertEqual(self.auth.events[-1]["decision"], "deny")
         self.assertEqual(self.auth.events[-1]["reason"], "wrong_recipient")
+
+
+class AuthorizationTests(AuthorizationCases, unittest.TestCase):
+    launch = LocalWorker

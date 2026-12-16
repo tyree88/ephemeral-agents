@@ -43,8 +43,12 @@ class LocalWorker:
         self.channel, worker = ctx.Pipe()
         self.process = ctx.Process(target=run_worker, args=(commands, worker))
         self.process.start()
+        self.instance_id = self.process.pid
         commands.close()
         worker.close()
+
+    def proves(self, channel):
+        return channel is self.channel and self.process.is_alive()
 
     def invoke(self, tool, message):
         self.control.send_bytes(json.dumps(message).encode())
