@@ -1,0 +1,72 @@
+# Enforce revocable task access for existing agents
+
+Status: ready-for-agent
+
+## Problem Statement
+
+I operate agents that outlive individual tasks. When I cancel a review, the agent may still have a valid session and its original credential. I need the tool to stop further access for that assignment without disrupting another reviewer of the same resource. I also need evidence that a denied request never reached storage.
+
+## Solution
+
+Bind an independently authenticated worker to an approved operation, resource, recipient and deadline. Have the protected tool check the current assignment before each call and before releasing results. Demonstrate the behavior offline with two agents, two synthetic buckets and one instrumented provider. Existing agents keep their own runtime and communication protocol.
+
+## User Stories
+
+1. As an integrator, I want to protect an existing tool, so that I can keep my agent framework.
+2. As an owner, I want to approve a named worker, so that other workers cannot inherit its assignment.
+3. As an owner, I want to specify one operation and resource, so that approval for metadata cannot authorize content reads or writes.
+4. As an owner, I want to select the recipient, so that findings reach only the approved party.
+5. As an owner, I want a server-enforced deadline, so that a worker cannot extend its own access.
+6. As an operator, I want safe retries of approval requests, so that delivery retries cannot create extra authority.
+7. As an integrator, I want changed requests under a reused key rejected, so that approval cannot silently change.
+8. As a worker, I want to reference my assignment without receiving storage credentials, so that provider secrets stay outside my context.
+9. As a tool developer, I want to verify the caller separately from the handle, so that copying a handle confers no access.
+10. As a tool developer, I want to authorize the actual resource arguments, so that a different target cannot be substituted.
+11. As an owner, I want to cancel one active assignment, so that an authenticated worker loses access before its session expires.
+12. As a second reviewer, I want my independent assignment to continue, so that another worker's cancellation cannot disrupt my review.
+13. As an operator, I want completion to close access, so that jobs cannot continue using a finished assignment.
+14. As an owner, I want repeated cancellation to be safe, so that retries cannot reopen access.
+15. As an operator, I want closure requests authenticated, so that unrelated users cannot interrupt work.
+16. As a recipient, I want a filtered finding, so that I receive only authorized fields.
+17. As an owner, I want release checked after a slow read, so that a cancelled assignment cannot release a newly evaluated result.
+18. As an operator, I want unavailable state to deny access, so that stale permissions never substitute for a decision.
+19. As an auditor, I want correlated decision and provider records, so that I can distinguish a blocked read from a failed provider call.
+20. As an operator, I want sensitive data excluded from traces, so that debugging does not disclose credentials or payloads.
+21. As a contributor, I want an offline comparison against permissions frozen at issuance, so that I can see what live checks change.
+22. As a maintainer, I want the same behavioral suite across runtimes, so that compatibility claims have reproducible evidence.
+
+## Implementation Decisions
+
+- Start with a portable authorization service and a protected metadata tool in one trusted local process. Use two independently authenticated clients. Separate identity verification, assignment lifecycle, enforcement and provider access by responsibility.
+- Create an owner-scoped idempotent assignment with an opaque handle. Bind the worker, approved metadata action, canonical bucket, recipient and deadline. The tool obtains identity from the trusted channel. Treat claims supplied by the model as untrusted.
+- Only the owner may approve or end an assignment in this slice. Active assignments can end by cancellation, completion or expiry. No terminal state can transition back to active.
+- Commit cancellation before acknowledging it. Check live state for each invocation. An admitted operation can finish, but release requires a new decision. Deny on unavailable evidence.
+- Restrict provider access to the tool. Record structured decisions and non-secret correlations. Use a synthetic provider and deterministic time for reproducibility.
+
+## Testing Decisions
+
+**Primary acceptance boundary:** exercise the public protected-tool interface directly with two authenticated clients. Use owner operations for setup and cancellation. Observe returned decisions, released fields, redacted audit events and provider call deltas. Avoid testing private methods, internal storage layout or model compliance. No executable test suite exists yet. The design's three-read example and the reviewed projects' worker binding and revocation examples supply prior art.
+
+| ID | Exercise | Required observation |
+|---|---|---|
+| T1 | Approve alpha twice. Change the target under the same key. Try an unauthorized owner and invalid duration. | One assignment. Conflict on changed input. Unauthorized and malformed requests create no authority. A separate authorized approval for beta succeeds. |
+| T2 | Read approved alpha, then beta with the same handle. Try an unsupported action and ambiguous target. | Only the first reaches storage. Return only approved fields. Each denial adds zero calls. |
+| T3 | Have B present A's handle using B's channel. Supply a claimed A identity. Repeat with missing proof. | All fail before storage. Each worker's own valid request succeeds. |
+| T4 | Approve A and B for alpha. Hold both alive. Confirm an unauthorized cancellation fails. Commit A's cancellation twice and retry before expiry. | Provider deltas for A before, A after and B after are 1, 0, 1. A receives no data. A second live assignment for A also survives. |
+| T5 | Complete an assignment, repeat its approval request and test another assignment immediately before and exactly at its deadline. | Completion is permanent. Replay never restores access. Only the pre-deadline read succeeds. |
+| T6 | Interrupt the verifier and store separately. Restore service, then restart the local authority. | Zero calls during either outage. Prior cancellation survives recovery. After restart old handles fail. |
+| T7 | Pause an admitted response, cancel, then release it. Separately use an unauthorized recipient. | Exactly one admitted call in the race. No late finding or raw fields appear. Wrong recipients never obtain results. |
+| T8 | Inspect the trace with sentinel credentials and private payload fields present in the fixture. | Correlate calls and decision reasons. No usable handles, secrets, prompts or raw payloads appear. |
+| T9 | Replay T4 offline with only the decision strategy changed to a test-only issuance snapshot. | Both allow the first read. The snapshot allows the stale read and the live policy denies it. B succeeds in both. |
+
+Run T1–T9 on a clean checkout before claiming the offline milestone. Repeat the behavioral suite on a second runtime before claiming portability. No implementation checks have run yet.
+
+## Out of Scope
+
+- Replacing an agent framework, deploying an orchestrator, or generating specialist code.
+- Requiring A2A, MCP, OAuth grants, cloud accounts, Kubernetes, external storage or model calls for the first release.
+- Production multi-tenant hosting, universal compatibility, sandboxing malicious host code, and recovery of already disclosed data.
+
+## Further Notes
+
+A later commissioning example may let a list-only agent request a review under an owner's separate approval. The requester's authority does not grant the specialist metadata access by itself. Each optional experiment must preserve the same tool-level checks.
