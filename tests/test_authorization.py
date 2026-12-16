@@ -1,0 +1,266 @@
+import json
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from threading import Event
+from unittest.mock import patch
+
+from authorization import Authority, MetadataTool, Request
+from scenario import IssuanceSnapshot, LocalWorker, Scenario
+
+
+EXAMPLE = json.loads(Path(__file__).with_name("approval.example.json").read_text())
+
+
+class ProviderTests(unittest.TestCase):
+    def test_provider_itself_allows_both_buckets(self):
+        lab = Scenario()
+        for bucket in ("alpha", "beta"):
+            self.assertIn("private", lab.metadata(bucket, "sample"))
+        self.assertEqual(len(lab.calls), 2)
+
+
+class AuthorizationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.clients = {}
+        for number in (1, 2):
+            client = LocalWorker()
+            cls.addClassCleanup(client.close)
+            cls.clients[number] = client
+
+    def setUp(self):
+        self.lab = Scenario()
+        self.owner = self.lab.owner
+        self.a, self.b = self.lab.workers
+        self.permissions = {
+            (self.owner, self.a, "alpha"),
+            (self.owner, self.b, "alpha"),
+            (self.owner, self.a, "beta"),
+            ("backup", self.a, "alpha"),
+        }
+        self.auth = Authority(self.permissions, self.lab.clock)
+        self.channels = {self.clients[1].channel: self.a, self.clients[2].channel: self.b}
+        self.tool = MetadataTool(self.auth, self.channels.get, self.lab.metadata)
+
+    def test_bounded_request(self):
+        for key, values in {
+            "duration": [0, -1, 301, True, 1.5, "5"],
+            "resource": ["*", "../alpha", "alpha ", "alpha/beta", None],
+            "worker": ["", "*"],
+            "recipient": ["*"],
+            "action": ["write", "*"],
+            "request_key": ["", "a" * 65],
+            "command": ["unexpected"],
+        }.items():
+            for value in values:
+                with self.subTest(key=key, value=value), self.assertRaises((TypeError, ValueError)):
+                    self.approval(**{key: value})
+
+
+    def test_approval_requires_owner_scope(self):
+        for owner, change in [
+            ("unknown", {}),
+            ("backup", {"resource": "beta"}),
+            (self.owner, {"recipient": self.b}),
+            (self.owner, {"worker": "other", "recipient": "other"}),
+        ]:
+            with self.subTest(owner=owner, change=change), self.assertRaises(PermissionError):
+                self.auth.approve(owner, **{**EXAMPLE, **change})
+
+    def test_simultaneous_retries_issue_one_handle(self):
+        with ThreadPoolExecutor(4) as pool:
+            handles = list(pool.map(lambda _: self.approval(), range(8)))
+        self.assertEqual(len(set(handles)), 1)
+        self.assertEqual(len(self.auth.events), 1)
+
+    def test_owner_scoped_retries(self):
+        first = self.auth.approve(self.owner, **EXAMPLE)
+        self.assertEqual(first, self.auth.approve(self.owner, **EXAMPLE))
+        self.assertNotEqual(first, self.auth.approve("backup", **EXAMPLE))
+        beta = dict(EXAMPLE, resource="beta")
+        with self.assertRaises(ValueError):
+            self.auth.approve(self.owner, **beta)
+        other = self.auth.approve(self.owner, **dict(beta, request_key="second"))
+        self.assertNotEqual(first, other)
+
+    def approval(self, **changes):
+        return self.auth.approve(self.owner, **{**EXAMPLE, **changes})
+
+    def read(self, handle, channel=1, **changes):
+        message = dict(handle=handle, action="metadata.read", resource="alpha")
+        message.update(changes)
+        return self.clients[channel].invoke(self.tool, message)
+
+    def denied(self, *args, **kwargs):
+        before = len(self.lab.calls)
+        with self.assertRaises(PermissionError):
+            self.read(*args, **kwargs)
+        self.assertEqual(len(self.lab.calls), before)
+
+    def test_scope_and_filter(self):
+        handle = self.approval()
+        self.assertEqual(self.read(handle), {"region": "east"})
+        self.assertEqual(len(self.lab.calls), 1)
+        self.denied(handle, resource="beta")
+        event = self.auth.events[-1]
+        self.assertEqual(event["approved_resource"], "alpha")
+        self.assertEqual(event["requested_resource"], "beta")
+        for target in ("alpha/../beta", "*", ["alpha"]):
+            self.denied(handle, resource=target)
+        self.denied(handle, action="write")
+        self.denied("unknown")
+        beta = self.approval(resource="beta", request_key="other")
+        self.assertEqual(self.read(beta, resource="beta"), {"region": "west"})
+
+    def test_completion_and_expiry_are_terminal(self):
+        handle = self.approval()
+        self.assertEqual(self.auth.close(self.owner, handle, "completed"), "completed")
+        self.assertEqual(self.auth.close(self.owner, handle, "cancelled"), "completed")
+        self.denied(self.approval())
+
+        timed = self.approval(request_key="timed")
+        self.lab.now = 299
+        self.read(timed)
+        self.assertEqual(timed, self.approval(request_key="timed"))
+        self.lab.now = 300
+        self.denied(timed)
+        self.assertEqual(self.auth.close(self.owner, timed, "completed"), "expired")
+
+    def test_outage_recovery_and_restart(self):
+        cancelled = self.approval()
+        active = self.approval(request_key="other")
+        self.auth.close(self.owner, cancelled, "cancelled")
+        for service, method in [(self.tool, "verify"), (self.auth, "authorize")]:
+            with patch.object(service, method, side_effect=ConnectionError):
+                self.denied(active)
+                event = self.auth.events[-1]
+                reason = "verifier_unavailable" if method == "verify" else "authority_unavailable"
+                self.assertEqual(event["reason"], reason)
+                self.assertEqual(event["decision"], "deny")
+            self.denied(cancelled)
+            self.read(active)
+
+        self.tool.authority = Authority(self.permissions, self.lab.clock)
+        self.denied(active)
+        self.denied(cancelled)
+
+    def test_redacted_trace(self):
+        handle = self.approval(request_key="sensitive-input")
+        self.read(handle)
+        self.denied(handle, resource="synthetic-secret")
+        self.auth.close(self.owner, handle, "cancelled")
+        self.denied(handle)
+        events = self.auth.events
+        self.assertEqual(len({event["assignment"] for event in events}), 1)
+        self.assertEqual(events[1]["request_id"], self.lab.calls[0][1])
+        self.assertEqual(events[1]["principal"], self.a)
+        self.assertEqual(events[-1]["reason"], "cancelled")
+        for value in [handle, "synthetic-secret", "sensitive-input", "synthetic-private-field"]:
+            self.assertNotIn(value, json.dumps(events))
+
+    def test_channel_identity_is_independent_of_handle(self):
+        self.assertNotEqual(self.clients[1].process.pid, self.clients[2].process.pid)
+        first = self.approval()
+        second = self.approval(worker=self.b, recipient=self.b, request_key="second")
+        self.denied(first, channel=2)
+        self.denied(first, channel=2, worker=self.a)
+        self.assertEqual(self.auth.events[-1]["reason"], "malformed_request")
+        with self.assertRaises(PermissionError):
+            self.tool.invoke(None, dict(handle=first, action="metadata.read", resource="alpha"))
+        self.assertFalse(self.lab.calls)
+        self.read(first)
+        self.read(second, channel=2)
+
+    def cancellation_sequence(self, *, frozen=False):
+        snapshot = IssuanceSnapshot(self.lab.clock)
+        if frozen:
+            self.tool.authority = snapshot
+
+        def issue(**changes):
+            handle = self.approval(**changes)
+            snapshot.remember(handle, Request(**{**EXAMPLE, **changes}))
+            return handle
+
+        primary = issue()
+        sibling = issue(worker=self.b, recipient=self.b, request_key="peer")
+        independent = issue(request_key="independent")
+        with self.assertRaises(PermissionError):
+            self.auth.close("backup", primary, "cancelled")
+
+        deltas = []
+
+        def attempt(handle, channel=1):
+            before = len(self.lab.calls)
+            try:
+                self.read(handle, channel)
+            except PermissionError:
+                self.assertEqual(len(self.lab.calls), before)
+            else:
+                self.assertEqual(len(self.lab.calls), before + 1)
+            deltas.append(len(self.lab.calls) - before)
+
+        attempt(primary)
+        self.lab.now = 120
+        for _ in range(2):
+            self.assertEqual(self.auth.close(self.owner, primary, "cancelled"), "cancelled")
+        attempt(primary)
+        attempt(sibling, channel=2)
+        attempt(independent)
+        self.assertTrue(all(client.process.is_alive() for client in self.clients.values()))
+        return deltas
+
+    def test_cancel_only_one_assignment(self):
+        self.assertEqual(self.cancellation_sequence(), [1, 0, 1, 1])
+
+    def test_frozen_permissions_admit_the_stale_read(self):
+        self.assertEqual(self.cancellation_sequence(frozen=True), [1, 1, 1, 1])
+
+    def test_cancellation_during_read_withholds_result(self):
+        entered, resume = Event(), Event()
+        handle = self.approval()
+
+        def paused_read(resource, request_id):
+            result = self.lab.metadata(resource, request_id)
+            entered.set()
+            self.assertTrue(resume.wait(5))
+            return result
+
+        self.tool.provider = paused_read
+        with ThreadPoolExecutor(1) as executor:
+            future = executor.submit(self.read, handle)
+            try:
+                self.assertTrue(entered.wait(5))
+                self.auth.close(self.owner, handle, "cancelled")
+            finally:
+                resume.set()
+            with self.assertRaises(PermissionError):
+                future.result(timeout=5)
+        self.assertEqual(len(self.lab.calls), 1)
+        release = self.auth.events[-1]
+        self.assertEqual(release["phase"], "release")
+        self.assertEqual(release["request_id"], self.lab.calls[0][1])
+        self.assertEqual(release["reason"], "cancelled")
+
+    def test_deadline_reached_during_read(self):
+        def slow_read(resource, request_id):
+            self.lab.now = 300
+            return self.lab.metadata(resource, request_id)
+
+        self.tool.provider = slow_read
+        with self.assertRaises(PermissionError):
+            self.read(self.approval())
+        self.assertEqual(len(self.lab.calls), 1)
+        self.assertEqual(self.auth.events[-1]["reason"], "expired")
+
+    def test_recipient_is_reverified(self):
+        def changed_binding(resource, request_id):
+            self.channels[self.clients[1].channel] = self.b
+            return self.lab.metadata(resource, request_id)
+
+        self.tool.provider = changed_binding
+        with self.assertRaises(PermissionError):
+            self.read(self.approval())
+        self.assertEqual(len(self.lab.calls), 1)
+        self.assertEqual(self.auth.events[-1]["decision"], "deny")
+        self.assertEqual(self.auth.events[-1]["reason"], "wrong_recipient")

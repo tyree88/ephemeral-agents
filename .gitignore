@@ -21,3 +21,9 @@ secrets/
 traces/
 *.log
 .scratch/
+# Local provider credentials and test artifacts
+*.pfx
+*.tfvars
+credentials.json
+service_account*.json
+*.trace

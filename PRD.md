@@ -1,6 +1,6 @@
 # Product requirements · Ephemeral Agents
 
-**Release target: local reference implementation.** Design only. The primary user is a developer adding revocable access to an existing agent tool. The operator who approves work needs to stop one assignment without taking another offline.
+**Release target: local reference implementation.** The primary user is a developer adding revocable access to an existing agent tool. The operator who approves work needs to stop one assignment without taking another offline.
 
 ## The outcome
 

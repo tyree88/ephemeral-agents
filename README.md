@@ -4,7 +4,7 @@
 
 Your application chooses how to build, run and coordinate agents. Ephemeral Agents verifies who is calling and decides whether the requested action is still authorized. The tool that controls access to the resource enforces that decision.
 
-> **Design preview.** [Product requirements](PRD.md) · [Architecture](ARD.md) · [Implementation spec](SPEC.md) · [Build plan](BUILD_PLAN.md). There is no runnable release yet. The examples below describe expected behavior.
+**Local reference implementation.** [Product requirements](PRD.md) · [Architecture](ARD.md) · [Implementation spec](SPEC.md) · [Build plan](BUILD_PLAN.md).
 
 ## Why this exists
 
@@ -16,9 +16,21 @@ A tool that checks only the token signature and expiry could still allow the rea
 
 The agent can stay online for days while each assignment grants access for minutes.
 
+## Run the offline check
+
+From the repository root with Python 3.12, run:
+
+```sh
+python3 -m unittest discover -s tests -v
+```
+
+The tests start two local processes, use a simulated clock and count calls to a synthetic storage provider. They need no network, cloud account, container engine, model or installed dependencies. The trusted host binds each worker to its own private channel. The owner and permissions are fixtures.
+
+Start with [the example approval](tests/approval.example.json), then follow [the tool](authorization.py) and [the acceptance tests](tests/test_authorization.py). The local tool only returns the region to the assigned worker. It accepts lowercase identifiers and integer durations from 1 to 300 seconds.
+
 ## What the tool should see
 
-The proposed test sends requests directly to the tool, bypassing the model. Both agents stay online. Agent A keeps the same authenticated session and task handle throughout. The offline example needs no OAuth issuer.
+The test suite sends requests directly to the tool, bypassing the model. Both agents stay online. Agent A keeps the same authenticated session and task handle throughout. The offline example needs no OAuth issuer.
 
 | Time | Request | Expected decision | Storage API calls |
 | --- | --- | --- | ---: |
@@ -75,7 +87,7 @@ The [A2A example in the build plan](BUILD_PLAN.md#b--create-specialists-dynamica
 
 Follow the [implementation tracker](https://github.com/tyree88/ephemeral-agents/issues/1) for dependencies and open tasks.
 
-The first milestone is an offline comparison using synthetic storage data. Run the same requests with permissions fixed at issuance and with a live assignment check. The cancelled read should be the first point where the results diverge.
+The offline comparison runs the same requests twice. After cancellation the test-only snapshot still permits the read. The live check prevents it. An independent assignment for the same worker and a peer on the same bucket both remain usable.
 
 | Milestone | Evidence required |
 | --- | --- |
@@ -88,7 +100,7 @@ The first milestone is an offline comparison using synthetic storage data. Run t
 
 ## Design influences and traceability
 
-Each source links to the code, documentation or specification that informed a design decision. The task IDs link to the planned checks in the [build plan](BUILD_PLAN.md). The table tracks planned behavior only. The GKE and WAG checks belong to optional examples.
+Each source links to the code, documentation or specification that informed a design decision. The task IDs link to the planned checks in the [build plan](BUILD_PLAN.md). The build plan links each check to its implementation status. The GKE and WAG checks belong to optional examples.
 
 | Source | Idea we drew from it | How we plan to apply it | Checks |
 | --- | --- | --- | --- |
