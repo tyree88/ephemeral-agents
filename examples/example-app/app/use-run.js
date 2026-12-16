@@ -11,6 +11,7 @@ async function send(path, body) {
 export function useRun() {
   const [run, setRun] = useState()
   const [events, setEvents] = useState([])
+  const [reconnect, setReconnect] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const latest = events.at(-1)
@@ -27,6 +28,13 @@ export function useRun() {
     let count = 0
     connection.onopen = () => setError('')
     connection.onerror = () => setError('Connection interrupted. Waiting for the host to reconnect…')
+    function offline() {
+      connection.close()
+      setError('Connection interrupted. Waiting for the host to reconnect…')
+    }
+    function online() { setReconnect(value => value + 1) }
+    window.addEventListener('offline', offline)
+    window.addEventListener('online', online)
     connection.onmessage = ({ data }) => {
       if (data === '[DONE]') return connection.close()
       const event = JSON.parse(data).data
@@ -36,10 +44,14 @@ export function useRun() {
         return connection.close()
       }
       count = event.seq
-      setEvents(list => [...list, event])
+      setEvents(list => list.length >= event.seq ? list : [...list, event])
     }
-    return () => connection.close()
-  }, [run])
+    return () => {
+      connection.close()
+      window.removeEventListener('offline', offline)
+      window.removeEventListener('online', online)
+    }
+  }, [run, reconnect])
   async function act(action, provider) {
     setBusy(true)
     try {

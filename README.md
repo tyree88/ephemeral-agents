@@ -16,6 +16,14 @@ A tool that checks only the token signature and expiry could still allow the rea
 
 The agent can stay online for days while each assignment grants access for minutes.
 
+## Try the Ephemeral Agents Playground
+
+From `examples/example-app`, run `npm ci` and `npm run dev` with Node 26 and Python 3.12 on macOS or Linux. Open [the local Playground](http://127.0.0.1:3100). Choose **Start investigation**, approve both specialists and run both checks. Revoke A, retry and inspect each agent. A remains verified but loses access. B returns a finding. Approve A again to see the same worker resume.
+
+![A local owner approves two independent Node workers. The Python host verifies the peer and the tool checks each read before release. The live map receives redacted observations.](docs/playground.svg)
+
+The diagram shows the Docker PostgreSQL option. Guided mode starts with synthetic in-memory storage and real worker processes. [Walkthrough, developer checks and limits](examples/example-app/README.md).
+
 ## Bring your own agent
 
 [Run the integration contract check](docs/bring-your-own-agent.md) with an already running worker. Verify zero provider reads before approval and one filtered read afterward. The check uses a local test process and synthetic storage.

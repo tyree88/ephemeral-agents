@@ -125,7 +125,7 @@ test('lost connection never replays an owner decision', async ({ page, context }
   await expect(page.locator('.mapNode.a')).toContainText('Active')
   await context.setOffline(true)
   try {
-    await expect(page.getByRole('alert')).toContainText('Connection interrupted')
+    await expect(page.locator('.guide [role=alert]')).toContainText('Connection interrupted')
     await expect(page.getByText('Run both checks')).toBeDisabled()
   } finally {
     await context.setOffline(false)
