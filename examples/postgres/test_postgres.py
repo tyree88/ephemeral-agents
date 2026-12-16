@@ -114,6 +114,28 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(self.lab.lookups(), before + 1)
         self.assertEqual(self.gateway.authority.events[-1]["reason"], "wrong_recipient")
 
+    def test_fresh_approval_keeps_cancelled_handle_denied(self):
+        before = self.lab.lookups()
+        with self.assertRaises(PermissionError):
+            self.read(self.a, "unassigned")
+        self.assertEqual(self.lab.lookups(), before)
+
+        original = self.gateway.approve("a", "original")
+        self.assertEqual(self.read(self.a, original), {"region": "east"})
+        self.assertEqual(self.lab.lookups(), before + 1)
+        self.gateway.authority.close("owner", original, "cancelled")
+        with self.assertRaises(PermissionError):
+            self.read(self.a, original)
+        self.assertEqual(self.lab.lookups(), before + 1)
+
+        fresh = self.gateway.approve("a", "fresh")
+        self.assertEqual(self.read(self.a, fresh), {"region": "east"})
+        self.assertEqual(self.lab.lookups(), before + 2)
+        # A new approval for the same worker and resource must leave the old handle closed.
+        with self.assertRaises(PermissionError):
+            self.read(self.a, original)
+        self.assertEqual(self.lab.lookups(), before + 2)
+
     def test_missing_and_unavailable(self):
         # Stopping a separate fixture cannot disturb another test's counter.
         with fixture() as lab:
