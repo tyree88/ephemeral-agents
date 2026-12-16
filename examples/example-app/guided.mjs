@@ -14,7 +14,7 @@ try {
   assert.ok((await host.command('approve', { ...review, resource })).approved)
   const result = await host.read(review.alias, review.key, resource)
   assert.ok(result.released && result.reads === 1)
-  const delivery = await host.command('publish', { ...review, claim: result.matchesEast })
+  const delivery = await host.command('publish', { ...review, claim: result.matchesEast, request: result.request })
   assert.ok(delivery.published)
   console.log('Same worker after approval · 1 synthetic read · matches east:', result.matchesEast)
   assert.equal(await host.stop(review.alias), 0)

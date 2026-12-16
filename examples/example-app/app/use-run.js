@@ -40,11 +40,11 @@ export function useRun() {
     }
     return () => connection.close()
   }, [run])
-  async function act(action) {
+  async function act(action, provider) {
     setBusy(true)
     try {
       if (action === 'start') {
-        const result = await send('start', { run })
+        const result = await send('start', { run, provider })
         setEvents([])
         setRun(result.run)
       } else {

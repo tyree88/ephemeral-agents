@@ -1,8 +1,8 @@
 import { fork } from 'node:child_process'
 import { once } from 'node:events'
 
-export async function startWorker(socketPath) {
-  const child = fork(new URL('./worker.mjs', import.meta.url), [socketPath], {
+export async function startWorker(socketPath, probe) {
+  const child = fork(new URL('./worker.mjs', import.meta.url), [socketPath, probe || ''], {
     env: {}, execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
   })
   const exited = once(child, 'exit')

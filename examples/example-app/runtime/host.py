@@ -11,6 +11,8 @@ from contextlib import ExitStack
 
 from authorization import Authority, MetadataTool
 from examples.postgres.agent import unique_fields
+from examples.postgres.fixture import fixture
+from storage import MeasuredStorage
 
 
 def peer(channel):
@@ -25,8 +27,17 @@ def peer(channel):
     raise OSError("Unsupported local credential mechanism")
 
 
+class LabAuthority(Authority):
+    unavailable = False
+
+    def authorize(self, *args, **kwargs):
+        if self.unavailable:
+            raise ConnectionError
+        return super().authorize(*args, **kwargs)
+
+
 class Host:
-    def __init__(self, listener, cleanup):
+    def __init__(self, listener, cleanup, postgres=False):
         self.listener = listener
         self.cleanup = cleanup
         self.channels = {}
@@ -34,10 +45,14 @@ class Host:
         self.deadlines = {}
         self.evidence = {}
         self.reads = []
+        self.storage = MeasuredStorage(cleanup.enter_context(fixture())) if postgres else None
+        self.frozen = None
+        self.fault = None
+        self.interrupt = None
         self.permissions = {("owner", alias, resource) for alias in ("a", "b", "c")
                             for resource in ("alpha", "beta")}
-        self.clock = time.monotonic
-        self.authority = Authority(self.permissions, self.clock)
+        self.clock = lambda: time.monotonic() if self.frozen is None else self.frozen
+        self.authority = LabAuthority(self.permissions, self.clock)
         self.tool = MetadataTool(self.authority, self.verify, self.lookup)
 
     def bind(self, alias, pid):
@@ -52,13 +67,20 @@ class Host:
 
     def verify(self, channel):
         # A closed stream or extra pipelined bytes make this turn ambiguous.
+        if self.fault == "verifier":
+            raise OSError("Verifier unavailable")
         if channel.fileno() < 0 or select.select([channel], [], [], 0)[0]:
             return None
         return next((alias for alias, sock in self.channels.items() if sock is channel), None)
 
     def lookup(self, resource, request_id):
         self.reads.append(request_id)
-        return {"region": {"alpha": "east", "beta": "west"}[resource]}
+        result = (self.storage.lookup(resource, request_id) if self.storage
+                  else {"region": {"alpha": "east", "beta": "west"}[resource]})
+        # This local scenario commits cancellation after I/O and before release.
+        if self.interrupt:
+            self.authority.close("owner", self.interrupt, "cancelled")
+        return result
 
     def approve(self, alias, resource, key, duration=300):
         if self.verify(self.channels[alias]) != alias or resource not in ("alpha", "beta"):
@@ -70,7 +92,7 @@ class Host:
         deadline = self.deadlines.setdefault(key, int((time.time() + duration) * 1000))
         return {"approved": True, "deadline": deadline}
 
-    def read(self, alias, key):
+    def read(self, alias, key, checkpoint=None):
         channel = self.channels[alias]
         with channel.makefile("rb", buffering=0) as stream:
             line = stream.readline(256)
@@ -82,27 +104,49 @@ class Host:
         message = dict(request, handle=self.handles.get(key, ""), action="metadata.read")
         before = len(self.reads)
         self.evidence.pop((alias, key), None)
+        self.interrupt = message["handle"] if checkpoint == "afterSQL" else None
         try:
             result = self.tool.invoke(channel, message)
         except PermissionError:
             result = {"denied": True}
-        channel.sendall(json.dumps(result).encode() + b"\n")
+        finally:
+            self.interrupt = None
         event = self.authority.events[-1]
+        admitted = event["phase"] == "release"
+        reads = (self.storage.reconcile(event["request_id"], admitted) if self.storage
+                 else len(self.reads) - before)
+        channel.sendall(json.dumps(result).encode() + b"\n")
         if "region" in result:
-            self.evidence[alias, key] = result["region"] == "east"
-        return {"reads": len(self.reads) - before, "released": "region" in result,
+            self.evidence[alias, key] = (event["request_id"], result["region"] == "east")
+        return {"reads": reads, "released": "region" in result,
                 "reason": event["reason"], "request": event["request_id"]}
 
-    def publish(self, alias, key, claim):
+    def publish(self, alias, key, claim, request):
         evidence = self.evidence.pop((alias, key), None)
-        if type(claim) is not bool or evidence != claim or self.verify(self.channels[alias]) != alias:
+        if (type(claim) is not bool or evidence != (request, claim)
+                or self.verify(self.channels[alias]) != alias or self.authority.unavailable):
             raise PermissionError
         state = self.authority.close("owner", self.handles[key], "completed")
         return {"published": state == "completed", "state": state}
 
     def command(self, op, **params):
+        # Only the private test driver can change the clock or inject an outage.
+        if op == "freeze":
+            self.frozen = params["at"]
+            return {}
+        if op == "fault":
+            self.fault = params.get("kind")
+            self.authority.unavailable = self.fault == "authority"
+            return {}
+        if op == "restart":
+            self.evidence.clear()
+            self.authority = LabAuthority(self.permissions, self.clock)
+            self.tool = MetadataTool(self.authority, self.verify, self.lookup)
+            return {}
+        if op == "counts" and self.storage:
+            return self.storage.counts()
         if op == "cancel":
-            return {"state": self.authority.close("owner", self.handles[params["key"]], "cancelled")}
+            return {"state": self.authority.close(params.get("owner", "owner"), self.handles[params["key"]], "cancelled")}
         if op == "retire":
             self.channels[params["alias"]].close()
             return {"retired": True}
@@ -116,8 +160,8 @@ def main(path):
         listener.bind(path)
         listener.listen()
         listener.settimeout(5)
-        host = Host(listener, cleanup)
-        print('{"ready":true}', flush=True)
+        host = Host(listener, cleanup, "--postgres" in sys.argv)
+        print(json.dumps({"ready": True, "probe": host.storage.address if host.storage else None}), flush=True)
         for line in sys.stdin:
             try:
                 result = host.command(**json.loads(line))

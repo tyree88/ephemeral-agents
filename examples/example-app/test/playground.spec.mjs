@@ -59,3 +59,38 @@ test('a denied proposal and a new run share no workers or event history', async 
   await click(page, 'End run')
   await expect(page.locator('.statbar')).toContainText('Reads 1')
 })
+
+test.describe('shared database', () => {
+  test.skip(!process.env.PLAY_DB, 'Requires Docker')
+  for (const race of [false, true]) {
+    test(race ? 'cancel in SQL release gap' : 'compare actual SQL reads', async ({ page }) => {
+      await page.goto('/')
+      await page.getByLabel('Data source').selectOption('PostgreSQL')
+      await click(page, 'Start investigation')
+      await click(page, 'Approve both')
+      if (race) {
+        await click(page, 'Try revoking A during the lookup')
+        await expect(page.locator('.log')).toContainText('Region withheld from worker')
+        await expect(page.locator('.worker').first()).toContainText('Revoked')
+      } else {
+        await click(page, 'Run both checks')
+        await click(page, 'Revoke Agent A')
+        await click(page, 'Retry both checks')
+        await click(page, 'Reapprove A')
+        await click(page, 'Run A again')
+      }
+      await click(page, 'Stop workers')
+      await expect(page.locator('.log')).toContainText('Worker exited')
+      await expect(page.locator('.statbar')).toContainText('Running 0')
+      await expect(page.locator('.statbar')).toContainText('Reads ' + (race ? 2 : 4))
+      await expect(page.locator('.statbar')).toContainText('Findings ' + (race ? 1 : 2))
+      const trace = (await page.locator('pre').allTextContents()).map(line => JSON.parse(line)).reverse()
+      const lookups = trace.filter(e => e.kind === 'lookup')
+      expect(lookups.map(e => e.alias)).toEqual(race ? ['a','b'] : ['a','b','b','a'])
+      expect(new Set(lookups.map(e => e.request)).size).toBe(lookups.length)
+      expect(trace.filter(e => e.kind === 'exited')).toHaveLength(2)
+      expect(trace.filter(e => e.kind === 'started')).toHaveLength(2)
+      expect(JSON.stringify(trace)).not.toMatch(/sentinel|private-a|handle|password|prompt/)
+    })
+  }
+})

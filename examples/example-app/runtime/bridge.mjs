@@ -8,10 +8,10 @@ import { startWorker } from './supervisor.mjs'
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 const hostScript = fileURLToPath(new URL('./host.py', import.meta.url))
 
-export async function openHost() {
+export async function openHost({ postgres = false } = {}) {
   const dir = await mkdtemp('/tmp/play-')
   const path = dir + '/tool'
-  const host = spawn('python3', ['-u', hostScript, path], {
+  const host = spawn('python3', ['-u', hostScript, path, ...(postgres ? ['--postgres'] : [])], {
     env: { ...process.env, PYTHONPATH: root }, stdio: ['pipe', 'pipe', 'inherit'],
   })
   const exited = once(host, 'exit')
@@ -38,8 +38,10 @@ export async function openHost() {
     await exited
     await rm(dir, { recursive: true, force: true })
   }
+  let setup
   try {
-    if (!(await response()).ready) throw new Error('Host startup failed')
+    setup = await response()
+    if (!setup.ready) throw new Error('Host startup failed')
   } catch (error) {
     await close()
     throw error
@@ -48,7 +50,7 @@ export async function openHost() {
     command, close,
     async start(alias, onStart) {
       if (workers.has(alias)) throw new Error('Alias already used')
-      const worker = await startWorker(path)
+      const worker = await startWorker(path, setup.probe)
       workers.set(alias, worker)
       onStart?.()
       const binding = await command('bind', { alias, pid: worker.pid })
@@ -58,10 +60,10 @@ export async function openHost() {
       }
       return worker.pid
     },
-    async read(alias, key, resource) {
+    async read(alias, key, resource, checkpoint) {
       const worker = workers.get(alias)
       const [claim, effects] = await Promise.all([
-        worker.turn({ resource }), command('read', { alias, key }),
+        worker.turn({ resource }), command('read', { alias, key, checkpoint }),
       ])
       return { ...effects, ...claim }
     },

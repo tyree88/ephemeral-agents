@@ -9,6 +9,7 @@ const steps = {
   idle: ['Can you revoke just one agent’s access?', 'Two agents will inspect the same storage location. You decide who can read it and when their access ends.', ['start', 'Start investigation']],
   proposal: ['Approve two specialists?', 'Discovery found a storage location called alpha. Both agents need permission to check whether it’s in the east region.', ['approve', 'Approve both'], ['deny', 'Deny request']],
   ready: ['Let both agents read', 'Both workers are verified. Check that each can read alpha once, or revoke A before it sees any data.', ['read', 'Run both checks'], ['revoke', 'Revoke A first']],
+  raced: ['A read happened. No result left the tool.', 'The owner revoked A after the lookup but before the tool returned the region. Compare the two release counts in the map.', ['finish', 'Stop workers']],
   observed: ['Now revoke Agent A', 'Each agent received a region. Revoking A now can still prevent its finding from reaching you. It cannot erase what A already saw.', ['revoke', 'Revoke Agent A'], ['publish', 'Publish both']],
   revoked: ['Is A really locked out?', 'A is still running with a verified identity. Try the same read again and compare its access with B’s.', ['retry', 'Retry both checks']],
   compared: ['A lost access. B continued.', 'A’s request made zero new reads. B could still deliver a finding. Give A a fresh assignment to reuse the same worker.', ['renew', 'Reapprove A'], ['finish', 'End run']],
@@ -21,7 +22,7 @@ const steps = {
 const labels = {
   proposed: 'Discovery requested two reviews of alpha', approved: 'Owner approved both reviews',
   declined: 'Owner declined. No workers started.', started: 'Worker started', bound: 'Identity verified',
-  granted: 'Read access granted', allowed: 'Tool permitted read', denied: 'Tool denied read',
+  blockedRelease: 'Region withheld from worker', granted: 'Read access granted', allowed: 'Tool permitted read', denied: 'Tool denied read',
   lookup: 'Provider read recorded', released: 'Region released to worker', revoked: 'Access revoked',
   published: 'Finding delivered', withheld: 'Finding withheld', exited: 'Worker exited',
   exitFailed: 'Shutdown unconfirmed', failure: 'Run interrupted',
@@ -68,6 +69,7 @@ function Timeline({ events }) {
 
 export default function Home() {
   const { events, latest, act, busy, error } = useRun()
+  const [provider, setProvider] = useState('Synthetic')
   const [selected, choose] = useState('')
   const phase = latest?.phase || 'idle'
   const [title, text, primary, secondary] = steps[phase]
@@ -90,7 +92,7 @@ export default function Home() {
         <section className="graph">
           <div className="statbar"><h3>Agent map</h3>{counts.map(([k, v]) => <span key={k}>{k} <b>{v}</b></span>)}</div>
           <Map event={latest} choose={choose}/>
-          <div className="foot"><span className="dot"/> {latest?.provider || 'Synthetic'} data · Local run</div>
+          <div className="foot"><span className="dot"/> {latest?.provider || 'Synthetic'} · Local fixture</div>
         </section>
         <aside>
           <section className="guide">
@@ -100,11 +102,18 @@ export default function Home() {
               <span>{w.finding === undefined ? w.permission : w.finding ? 'Matches east' : 'Outside east'} · {w.reads} {w.reads === 1 ? 'read' : 'reads'}</span>
             </button>)}
             {error && <p role="alert">{error}</p>}
-            <div className="actions"><button className="primary" disabled={busy} onClick={() => act(primary[0])}>
+            {primary[0] === 'start' && <label className="source">Data source
+              <select value={provider} onChange={e => setProvider(e.target.value)}>
+                <option value="Synthetic">In memory</option>
+                <option value="PostgreSQL">PostgreSQL · Docker</option>
+              </select>
+            </label>}
+            <div className="actions"><button className="primary" disabled={busy} onClick={() => act(primary[0], provider)}>
               {phase === 'idle' ? <Play size={16} fill="currentColor"/> : phase === 'finished' ? <RotateCcw size={16}/> : <ArrowRight size={18}/>}
               {primary[1]}</button>
               {secondary && <button disabled={busy} onClick={() => act(secondary[0])}>{secondary[1]}</button>}
             </div>
+            {phase === 'ready' && <button className="race" disabled={busy} onClick={() => act('race')}>Try revoking A during the lookup</button>}
           </section>
           <Timeline events={log}/>
         </aside>

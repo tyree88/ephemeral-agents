@@ -19,7 +19,7 @@ test('binding, scope and delivery survive a peer presenting the wrong assignment
   const copied = await host.read('b', 'first', 'alpha')
   assert.equal(copied.reads, 0)
   assert.equal(copied.reason, 'wrong_worker')
-  const publish = alias => host.command('publish', { alias, key: 'first', claim: allowed.matchesEast })
+  const publish = alias => host.command('publish', { alias, key: 'first', claim: allowed.matchesEast, request: allowed.request })
   assert.ok((await publish('b')).rejected)
   assert.ok((await publish('a')).published)
   assert.ok((await publish('a')).rejected)

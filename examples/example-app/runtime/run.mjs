@@ -3,7 +3,8 @@ import { openHost } from './bridge.mjs'
 
 export const actions = {
   proposal: ['approve', 'deny'],
-  ready: ['read', 'revoke'],
+  ready: ['read', 'revoke', 'race'],
+  raced: ['finish'],
   observed: ['revoke', 'publish'],
   revoked: ['retry'],
   compared: ['renew', 'finish'],
@@ -34,7 +35,8 @@ export class Investigation {
     for (const listener of this.listeners) listener(event)
   }
 
-  async begin() {
+  async begin(provider = 'Synthetic') {
+    this.provider = provider
     const [resource] = discover([{ resource: 'alpha', status: 'unknown' }])
     if (resource !== 'alpha') throw new Error('No proposal')
     this.phase = 'proposal'
@@ -75,17 +77,22 @@ export class Investigation {
     await this.grant(alias)
   }
 
-  async read(alias) {
+  async read(alias, checkpoint) {
     const worker = this.workers[alias]
-    const result = await this.host.read(alias, this.key(alias), 'alpha')
-    this.emit(result.released ? 'allowed' : 'denied', alias, result)
+    const result = await this.host.read(alias, this.key(alias), 'alpha', checkpoint)
+    this.emit(result.reads ? 'allowed' : 'denied', alias, result)
     if (result.reads) {
       worker.reads += result.reads
       this.emit('lookup', alias, result)
     }
+    if (result.reason === 'cancelled' && result.reads) {
+      worker.permission = 'Revoked'
+      this.emit('revoked', alias)
+      this.emit('blockedRelease', alias, result)
+    }
     if (result.released) {
       worker.releases++
-      this.claims.set(alias, result.matchesEast)
+      this.claims.set(alias, { claim: result.matchesEast, request: result.request })
       this.emit('released', alias, result)
     } else if (result.reason !== 'cancelled') {
       throw new Error('Unexpected denial')
@@ -94,9 +101,9 @@ export class Investigation {
 
   async publish(alias) {
     if (!this.claims.has(alias)) return
-    const claim = this.claims.get(alias)
+    const { claim, request } = this.claims.get(alias)
     this.claims.delete(alias)
-    const result = await this.host.command('publish', { alias, key: this.key(alias), claim })
+    const result = await this.host.command('publish', { alias, key: this.key(alias), claim, request })
     if (result.rejected) throw new Error('Invalid finding')
     const worker = this.workers[alias]
     if (result.published) {
@@ -145,10 +152,16 @@ export class Investigation {
           break
         case 'approve':
           this.emit('approved')
-          this.host = await openHost()
+          this.host = await openHost({ postgres: this.provider === 'PostgreSQL' })
           this.claims = new Map()
           for (const alias of ['a', 'b']) await this.launch(alias)
           this.phase = 'ready'
+          break
+        case 'race':
+          await this.read('a', 'afterSQL')
+          await this.read('b')
+          await this.publish('b')
+          this.phase = 'raced'
           break
         case 'read':
           await this.read('a')
