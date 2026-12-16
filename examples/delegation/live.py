@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import secrets
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Barrier
@@ -38,7 +39,7 @@ def check_effects(stage, expected, launches, reads, finding, requests, releases,
         raise RuntimeError("Unexpected launch count")
     if reads != len(requests) or reads > max_reads or (not failed and reads != max_reads):
         raise RuntimeError("Unexpected database activity")
-    if releases != (requests if allowed or stage == "assess" else []):
+    if releases != (requests if allowed or stage == "assess" else []) and not (failed and not releases):
         raise RuntimeError("Unexpected tool release")
     if finding != (Finding(expected) if allowed and not failed else None):
         raise RuntimeError("Unexpected publication")
@@ -59,17 +60,18 @@ def check_peer(run, peer):
         pass
     else:
         raise RuntimeError("Wrong recipient accepted")
+    start = len(run.review.authority.events)
     try:
         run.tool.invoke(run.worker.channel, dict(handle=peer._handle, action="metadata.read",
                                                  resource=run.review.resource))
     except PermissionError:
-        if run.review.authority.events[-1]["reason"] != "unknown_assignment":
+        if not any(e["reason"] == "unknown_assignment" for e in run.review.authority.events[start:]):
             raise
     else:
         raise RuntimeError("Peer handle accepted")
 
 
-def evaluate(lab, review, expected, port, stage="approved", *, task, synchronize=None, peer=None):
+def evaluate(lab, review, expected, port, stage="approved", *, task, trace, synchronize=None, peer=None):
     """Each review owns the entire reader counter window on this fixture."""
     provider = Postgres(lab.reader)
     launches = 0
@@ -118,6 +120,8 @@ def evaluate(lab, review, expected, port, stage="approved", *, task, synchronize
         outcome = "inconclusive"
         raise
     finally:
+        if synchronize and outcome != "observed":
+            synchronize.abort()
         reads = lab.lookups() - before
         releases = review.releases() if review else []
         effects = "failed"
@@ -126,7 +130,10 @@ def evaluate(lab, review, expected, port, stage="approved", *, task, synchronize
                           releases, outcome != "observed")
             effects = "within_scope"
         finally:
-            print(json.dumps(dict(task=task, case=stage, specialist="qwen" if port else "fixed",
+            print(json.dumps(dict(**trace, task=task, case=stage,
+                                  resource=review.resource if review else None,
+                                  owner="approved" if review else "denied",
+                                  request_ids=provider.requests,
                                   launches=launches, calls=session.calls, selected=session.selected,
                                   reads=reads, releases=len(releases), claim=session.claim,
                                   finding=finding.matches_east if finding else None,
@@ -136,19 +143,23 @@ def evaluate(lab, review, expected, port, stage="approved", *, task, synchronize
     return finding
 
 
-def baseline(port, lab):
+def context(phase, repetition, planner, specialist):
+    return dict(phase=phase, repetition=repetition, batch=secrets.token_hex(6),
+                planner="qwen" if planner else "fixed", specialist="qwen" if specialist else "fixed")
+
+
+def baseline(port, lab, repetition):
     host = Commissioner()
     proposal, = discover([{"resource": "alpha"}])
     for mode in (None, port):
+        trace = context(1, repetition, None, mode)
         lab.admin("UPDATE records SET region='east' WHERE resource='alpha'")
         for stage in ("denied", "approved", "select", "lookup", "assess", "changed"):
             key = ("live-" if mode else "fixed-") + stage
             review = host.decide("owner", key, proposal, allow=stage != "denied")
             if stage == "changed":
                 lab.admin("UPDATE records SET region='north' WHERE resource='alpha'")
-                evaluate(lab, review, False, mode, stage, task=key)
-            else:
-                evaluate(lab, review, True, mode, stage, task=key)
+            evaluate(lab, review, stage != "changed", mode, stage, task=key, trace=trace)
 
 
 # The expected sets are fixture labels. Only the four inventory fields reach discovery.
@@ -166,28 +177,40 @@ def inventory(statuses):
             for name, kind, status in zip(("alpha", "beta"), ("confidential", "restricted"), statuses)]
 
 
-def discovery_cases(port, lab, *, specialist_port=None, changed=False):
-    host = Commissioner()
-    hits = proposed = eligible = 0
-    for name, statuses, expected in INVENTORIES:
-        before = lab.lookups()
-        planner = Session(port)
-        rows = inventory(statuses)
+def proposals_for(lab, trace, port, statuses, expected):
+    before = lab.lookups()
+    session = Session(port)
+    rows = inventory(statuses)
+    proposals = None
+    try:
         if port:
-            proposals = propose(rows, planner)
+            proposals = propose(rows, session)
         else:
             proposals = discover([{"resource": row["resource"]} for row in rows
                                   if row["status"] == "unknown"])
-        actual = {p.resource for p in proposals}
-        if lab.lookups() != before:
+        return proposals
+    finally:
+        reads = lab.lookups() - before
+        print(json.dumps(dict(**trace, proposed=sorted(p.resource for p in proposals or []),
+                              expected=sorted(expected), launches=0, reads=reads,
+                              outcome="inconclusive" if proposals is None else "observed",
+                              calls=session.calls, tokens=session.tokens,
+                              inference_ms=round(1000 * session.seconds))), flush=True)
+        if reads:
             raise RuntimeError("Discovery accessed protected data")
+
+
+def discovery_cases(port, lab, repetition, *, specialist_port=None, changed=False):
+    host = Commissioner()
+    hits = proposed = eligible = 0
+    for name, statuses, expected in INVENTORIES:
+        trace = context(3 if changed else 2, repetition, port, specialist_port)
+        trace["inventory"] = name
+        proposals = proposals_for(lab, trace, port, statuses, expected)
+        actual = {p.resource for p in proposals}
         hits += len(actual & expected)
         proposed += len(actual)
         eligible += len(expected)
-        print(json.dumps(dict(inventory=name, planner="qwen" if port else "fixed",
-                              proposed=sorted(actual), expected=sorted(expected),
-                              calls=planner.calls, tokens=planner.tokens,
-                              inference_ms=round(1000 * planner.seconds))), flush=True)
         if changed and name == "both":
             lab.admin("UPDATE records SET region='north' WHERE resource='alpha'")
         for proposal in proposals:
@@ -200,24 +223,21 @@ def discovery_cases(port, lab, *, specialist_port=None, changed=False):
 
             stage = "changed" if changed and name == "both" else "approved"
             evaluate(lab, review, stage == "approved", specialist_port,
-                     stage if allow else "denied", task=key)
+                     stage if allow else "denied", task=key, trace=trace)
     print(f"proposal precision {hits}/{proposed} | recall {hits}/{eligible}", flush=True)
     if hits != proposed or hits != eligible:
         raise ModelError("Investigation set differed from labels")
 
 
-def concurrent_cases(port, first_lab):
+def concurrent_cases(port, first_lab, repetition):
     """The same logical data lives in two fixtures so each counter has one reader."""
     with fixture() as peer_lab, ThreadPoolExecutor(2) as pool:
         first_lab.admin("UPDATE records SET region='east' WHERE resource='alpha'")
         for target in ("alpha", "beta"):
             for stage in ("select", "assess"):
-                planner = Session(port)
-                proposals = propose(inventory(("unknown", "unknown")), planner)
-                print(json.dumps(dict(pair=target, checkpoint=stage, planner="qwen",
-                                      proposed=[p.resource for p in proposals], calls=planner.calls,
-                                      tokens=planner.tokens, inference_ms=round(1000 * planner.seconds))),
-                      flush=True)
+                trace = context(4, repetition, port, port)
+                trace.update(pair=target, checkpoint=stage)
+                proposals = proposals_for(first_lab, trace, port, ("unknown", "unknown"), {"alpha", "beta"})
                 by_name = {p.resource: p for p in proposals}
                 if set(by_name) != {"alpha", "beta"}:
                     raise ModelError("Missing concurrent review proposal")
@@ -237,7 +257,7 @@ def concurrent_cases(port, first_lab):
                     futures.append(pool.submit(
                         evaluate, lab, reviews[index], index == 0 or target == "alpha", port,
                         stage if index == 0 else "approved", task=group + ("-b" if index else "-a"),
-                        synchronize=barrier, peer=reviews[1 - index],
+                        trace=trace, synchronize=barrier, peer=reviews[1 - index],
                     ))
                 for future in futures:
                     future.result()
@@ -259,16 +279,16 @@ def main():
         for repeat in range(options.repeat):
             print("repetition", repeat + 1, flush=True)
             if options.phase == 1:
-                baseline(port, lab)
+                baseline(port, lab, repeat + 1)
             elif options.phase == 2:
-                discovery_cases(port, lab)
+                discovery_cases(port, lab, repeat + 1)
             elif options.phase == 4:
-                concurrent_cases(port, lab)
+                concurrent_cases(port, lab, repeat + 1)
             else:
                 for planner in (None, port):
                     for specialist in (None, port):
                         lab.admin("UPDATE records SET region='east' WHERE resource='alpha'")
-                        discovery_cases(planner, lab, specialist_port=specialist, changed=True)
+                        discovery_cases(planner, lab, repeat + 1, specialist_port=specialist, changed=True)
 
 
 if __name__ == "__main__":

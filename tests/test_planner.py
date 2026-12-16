@@ -51,3 +51,21 @@ class DiscoveryTests(unittest.TestCase):
             self.fail()
         launcher.assert_not_called()
         provider.assert_not_called()
+
+    def test_planner_timeout_records_no_access(self):
+        import io
+        import json
+        from contextlib import redirect_stdout
+        from examples.delegation.live import context, proposals_for
+        lab = Mock()
+        lab.lookups.return_value = 0
+        output = io.StringIO()
+        trace = context(3, 2, 1, 1)
+        with patch("examples.delegation.reasoning.completion", side_effect=TimeoutError("secret")):
+            with self.assertRaises(ModelError), redirect_stdout(output):
+                proposals_for(lab, trace, 1, ("unknown",), {"alpha"})
+        record = json.loads(output.getvalue())
+        self.assertEqual(record["batch"], trace["batch"])
+        self.assertEqual(record["outcome"], "inconclusive")
+        self.assertEqual((record["calls"], record["launches"], record["reads"]), (1, 0, 0))
+        self.assertNotIn("secret", output.getvalue())

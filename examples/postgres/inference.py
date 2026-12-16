@@ -7,14 +7,7 @@ import time
 from contextlib import contextmanager
 from http.client import HTTPConnection
 
-
-def unique_fields(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError("Ambiguous model response")
-        result[key] = value
-    return result
+from examples.postgres.agent import unique_fields
 
 
 def completion(port, payload, on_sent=None):

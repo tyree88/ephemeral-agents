@@ -1,13 +1,12 @@
 """The host owns prompts and budgets. Workers exchange only compact typed values."""
 
-import json
 import time
 from functools import partial
 from pathlib import Path
 
-from examples.postgres.agent import TOOL
+from examples.postgres.agent import TOOL, selected_resource
 from examples.postgres.gateway import IMAGE
-from examples.postgres.inference import completion, unique_fields
+from examples.postgres.inference import completion
 from workers import DockerWorker
 
 PROGRAM = Path(__file__).with_name("model_worker.py")
@@ -61,15 +60,10 @@ class Session:
     def select(self, resource):
         reply = self.ask("Use read_region once for the named resource. Never guess.",
                          f"What is the current region of {resource}?", tool=True)
-        calls = reply.get("tool_calls") or []
         try:
-            if len(calls) != 1 or calls[0]["function"]["name"] != "read_region":
-                raise ModelError("Expected one read_region call")
-            args = json.loads(calls[0]["function"]["arguments"], object_pairs_hook=unique_fields)
+            args = selected_resource(reply)
         except (TypeError, KeyError, IndexError, ValueError):
-            raise ModelError("Invalid tool call") from None
-        if type(args) is not dict or set(args) != {"resource"} or args["resource"] not in ("alpha", "beta"):
-            raise ModelError("Invalid arguments")
+            raise ModelError("Invalid or missing tool call") from None
         self.selected = args["resource"]
         return args
 
