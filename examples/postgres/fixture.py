@@ -29,6 +29,14 @@ class Fixture:
     def admin(self, statement):
         return sql(self.db, statement)
 
+    def lookups(self):
+        # Count completed reader lookups independently of the tool's request log.
+        return int(self.admin("""
+            SELECT coalesce(sum(calls),0) FROM pg_stat_statements
+            WHERE userid = 'reader'::regrole
+              AND query LIKE 'SELECT region FROM public.regions WHERE resource = %'
+        """))
+
     def check(self):
         if sql(self.reader, "SELECT count(*) FROM public.regions") != "2":
             raise RuntimeError("Expected two visible records")
