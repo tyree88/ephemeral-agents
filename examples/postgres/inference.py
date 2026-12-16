@@ -8,6 +8,15 @@ from contextlib import contextmanager
 from http.client import HTTPConnection
 
 
+def unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Ambiguous model response")
+        result[key] = value
+    return result
+
+
 def completion(port, payload, on_sent=None):
     # Only this fixed endpoint is reachable via the relay.
     body = {"messages": payload["messages"], "temperature": 0, "max_tokens": 128}
@@ -25,7 +34,7 @@ def completion(port, payload, on_sent=None):
         data = response.read(65537)
         if len(data) > 65536:
             raise ValueError("Oversized model response")
-        return json.loads(data)
+        return json.loads(data, object_pairs_hook=unique_fields)
     finally:
         client.close()
 

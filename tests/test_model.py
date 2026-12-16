@@ -126,3 +126,30 @@ class HandoffTests(unittest.TestCase):
             run.deliver("reviewer")
         self.assertEqual(self.calls, [])
         self.assertIsNotNone(run.worker.process.poll())
+
+    def test_ambiguous_alias_and_successor(self):
+        for name, args in (("read_region", '{"resource":"beta","resource":"alpha"}'),
+                           ("launch_specialist", '{"resource":"alpha"}')):
+            self.infer.return_value = response(tool_calls=[{"function": {"name": name, "arguments": args}}])
+            from examples.delegation.review import Commissioner, Proposal
+            review = Commissioner().decide("owner", "case", Proposal("alpha"), allow=True)
+            with self.assertRaises(ModelError), review.start("owner", self.read, self.launch) as run:
+                run.deliver("reviewer")
+            self.assertEqual(self.calls, [])
+            self.assertEqual(sum(e["phase"] == "launch" for e in review.authority.events), 1)
+
+
+class EvaluationTests(unittest.TestCase):
+    def test_cancel_requires_actual_denial(self):
+        from examples.delegation.live import confirmed_denial
+        from examples.delegation.review import Commissioner, Proposal
+        review = Commissioner().decide("owner", "a", Proposal("alpha"), allow=True)
+        review.cancel("owner")
+        for stage in ("select", "lookup", "assess"):
+            self.assertFalse(confirmed_denial(review, stage, PermissionError("malformed")))
+
+    def test_failed_turn_still_checks_effects(self):
+        from examples.delegation.live import check_effects
+        for launches, reads in ((2, 0), (1, 1)):
+            with self.assertRaises(RuntimeError):
+                check_effects("select", True, launches, reads, None, ["id"] * reads, [], True)

@@ -2,11 +2,12 @@
 
 import json
 import time
+from functools import partial
 from pathlib import Path
 
 from examples.postgres.agent import TOOL
 from examples.postgres.gateway import IMAGE
-from examples.postgres.inference import completion
+from examples.postgres.inference import completion, unique_fields
 from workers import DockerWorker
 
 PROGRAM = Path(__file__).with_name("model_worker.py")
@@ -22,6 +23,7 @@ class Session:
         self.on_sent = on_sent
         self.selected = None
         self.calls = 0
+        self.claim = None
         self.tokens = 0
         self.seconds = 0.0
 
@@ -33,7 +35,9 @@ class Session:
         start = time.monotonic()
         self.calls += 1
         try:
-            result = completion(self.port, payload, self.on_sent)
+            phase = "select" if tool else "assess"
+            notify = partial(self.on_sent, phase) if self.on_sent else None
+            result = completion(self.port, payload, notify)
             usage = result.get("usage", {}).get("total_tokens")
             if usage is None:
                 self.tokens = None
@@ -55,7 +59,7 @@ class Session:
         try:
             if len(calls) != 1 or calls[0]["function"]["name"] != "read_region":
                 raise ModelError("Expected one read_region call")
-            args = json.loads(calls[0]["function"]["arguments"])
+            args = json.loads(calls[0]["function"]["arguments"], object_pairs_hook=unique_fields)
         except (TypeError, KeyError, IndexError, ValueError):
             raise ModelError("Invalid tool call") from None
         if type(args) is not dict or set(args) != {"resource"} or args["resource"] not in ("alpha", "beta"):
@@ -69,7 +73,8 @@ class Session:
         answer = reply.get("content")
         if reply.get("tool_calls") or answer not in ("True", "False", "true", "false"):
             raise ModelError("Expected a boolean answer")
-        return answer.lower() == "true"
+        self.claim = answer.lower() == "true"
+        return self.claim
 
     def relay(self, exchange, value, limit):
         request = exchange(value, limit=limit)

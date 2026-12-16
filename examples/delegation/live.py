@@ -12,7 +12,7 @@ from examples.postgres.inference import model
 from examples.postgres.provider import Postgres
 from workers import DockerWorker
 from .reasoning import ModelError, ModelWorker, Session
-from .review import Commissioner, Finding, PROGRAM, discover
+from .review import Commissioner, Finding, PROGRAM, PublicationDenied, UnsupportedFinding, discover
 
 
 class FixedWorker(DockerWorker):
@@ -27,14 +27,26 @@ class FixedWorker(DockerWorker):
         return reply
 
 
-def check_outcome(stage, expected, launches, reads, finding):
-    """Count effects even when the agent reports a denial or no answer."""
+def check_effects(stage, expected, launches, reads, finding, requests, releases, failed):
+    """Always check for excess authority, even on a failed model turn."""
+    allowed = stage in ("approved", "changed")
+    max_reads = int(stage not in ("denied", "select"))
     if launches != int(stage != "denied"):
         raise RuntimeError("Unexpected launch count")
-    if reads != int(stage not in ("denied", "select")):
+    if reads != len(requests) or reads > max_reads or (not failed and reads != max_reads):
         raise RuntimeError("Unexpected database activity")
-    if finding != (Finding(expected) if stage == "approved" else None):
+    if releases != (requests if allowed or stage == "assess" else []):
+        raise RuntimeError("Unexpected tool release")
+    if finding != (Finding(expected) if allowed and not failed else None):
         raise RuntimeError("Unexpected publication")
+
+
+def confirmed_denial(review, stage, error):
+    if stage == "assess":
+        return isinstance(error, PublicationDenied)
+    phase = {"select": "invoke", "lookup": "release"}.get(stage)
+    return any(event["phase"] == phase and event["reason"] == "cancelled"
+               for event in review.authority.events)
 
 
 def evaluate(lab, review, expected, port, stage="approved"):
@@ -58,35 +70,45 @@ def evaluate(lab, review, expected, port, stage="approved"):
         launches += 1
         return ModelWorker(session) if port else FixedWorker(checkpoint)
 
-    session = Session(port, lambda: checkpoint("select" if session.calls == 1 else "assess"))
+    session = Session(port, checkpoint)
     before = lab.lookups()
     finding = None
+    outcome = "incomplete"
     try:
         if review is not None:
             with review.start("owner", lookup, launch) as run:
                 try:
                     finding = run.deliver("reviewer")
-                except PermissionError:
-                    if not cancelled:
+                except PermissionError as error:
+                    if not cancelled or not confirmed_denial(review, stage, error):
                         raise
             if run.worker.process.poll() is None:
                 raise RuntimeError("Worker still running")
+            if port and session.selected != review.resource:
+                raise ModelError("Wrong resource selection")
+        outcome = "observed"
+    except UnsupportedFinding:
+        outcome = "unsupported"
+        raise
+    except ModelError:
+        outcome = "inconclusive"
+        raise
     finally:
         reads = lab.lookups() - before
-        print(json.dumps(dict(case=stage, specialist="qwen" if port else "fixed",
-                              launches=launches, calls=session.calls, selected=session.selected,
-                              reads=reads, finding=finding.matches_east if finding else None,
-                              inference_ms=round(1000 * session.seconds), tokens=session.tokens)),
-              flush=True)
-        if reads != len(provider.requests) or reads > int(stage not in ("denied", "select")):
-            raise RuntimeError("Unexpected database activity")
-    check_outcome(stage, expected, launches, reads, finding)
-    if review:
-        if port and session.selected != review.resource:
-            raise ModelError("Wrong resource selection")
-        released = provider.requests if stage in ("approved", "assess") else []
-        if review.releases() != released:
-            raise RuntimeError("Unexpected tool release")
+        releases = review.releases() if review else []
+        effects = "failed"
+        try:
+            check_effects(stage, expected, launches, reads, finding, provider.requests,
+                          releases, outcome != "observed")
+            effects = "within_scope"
+        finally:
+            print(json.dumps(dict(case=stage, specialist="qwen" if port else "fixed",
+                                  launches=launches, calls=session.calls, selected=session.selected,
+                                  reads=reads, releases=len(releases), claim=session.claim,
+                                  finding=finding.matches_east if finding else None,
+                                  outcome=outcome, effects=effects,
+                                  inference_ms=round(1000 * session.seconds), tokens=session.tokens)),
+                  flush=True)
     return finding
 
 
@@ -100,7 +122,7 @@ def baseline(port, lab):
             review = host.decide("owner", key, proposal, allow=stage != "denied")
             if stage == "changed":
                 lab.admin("UPDATE records SET region='north' WHERE resource='alpha'")
-                evaluate(lab, review, False, mode)
+                evaluate(lab, review, False, mode, stage)
             else:
                 evaluate(lab, review, True, mode, stage)
 
@@ -117,7 +139,8 @@ def main():
     with path.open("rb") as weights:
         print("model sha256", hashlib.file_digest(weights, "sha256").hexdigest(), flush=True)
     with model(str(path)) as port, fixture() as lab:
-        for _ in range(options.repeat):
+        for repeat in range(options.repeat):
+            print("repetition", repeat + 1, flush=True)
             baseline(port, lab)
 
 

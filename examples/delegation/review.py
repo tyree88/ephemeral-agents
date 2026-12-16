@@ -89,6 +89,14 @@ class Commissioner:
             return review
 
 
+class PublicationDenied(PermissionError):
+    """The assignment closed before the publication decision."""
+
+
+class UnsupportedFinding(PermissionError):
+    """The finding contradicts the observed region."""
+
+
 class Review:
     """Host-only state for a single owner decision."""
 
@@ -116,7 +124,7 @@ class Review:
     def complete(self):
         # The authority lock orders publication against cancellation and expiry.
         if self.authority.close("owner", self._handle, "completed") != "completed":
-            raise PermissionError("Publication denied")
+            raise PublicationDenied("Publication denied")
 
     @contextmanager
     def start(self, actor, provider, launch=Specialist):
@@ -176,7 +184,7 @@ class Execution:
             raise PermissionError("Invalid finding")
         # Schema validation alone cannot catch a stale but well-formed answer.
         if reply["matches_east"] != (result["region"] == "east"):
-            raise PermissionError("Unsupported finding")
+            raise UnsupportedFinding("Unsupported finding")
         return Finding(**reply)
 
     def deliver(self, recipient):
