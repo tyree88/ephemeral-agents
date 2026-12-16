@@ -108,7 +108,7 @@ class Host:
     def start(self, alias):
         if alias in self._workers:
             raise ValueError("Use a fresh worker alias")
-        client = self.launch()
+        client = self.launch(alias)
         self._cleanup.callback(client.close)
         self._workers[alias] = client
         self._instances[alias] = client.instance_id

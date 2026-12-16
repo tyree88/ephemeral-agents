@@ -40,7 +40,7 @@ def start():
     for uid, name in [(0, "tool"), (10001, "worker-a"), (10002, "worker-b")]:
         server("entry", "create", "-parentID", node, "-selector", f"unix:uid:{uid}",
                "-spiffeID", f"spiffe://lab.test/{name}", "-x509SVIDTTL", "30")
-    ready(agent, ["spire-agent", "api", "fetch", "x509", "-write", "/tmp/server"])
+    ready(agent, ["spire-agent", "api", "fetch", "x509", "-output", "json"])
     print("SPIRE Server and Agent ready", flush=True)
 
 

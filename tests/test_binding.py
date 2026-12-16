@@ -21,7 +21,7 @@ class Proof:
 
 class BindingTests(unittest.TestCase):
     def test_ambiguous_and_replaced_instance(self):
-        host = Host(Proof)
+        host = Host(lambda _: Proof())
         self.addCleanup(host.close)
         original = host.start("worker-a")
         peer = host.start("worker-b")

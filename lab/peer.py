@@ -92,6 +92,8 @@ class Peer:
         try:
             result = tool.invoke(self.channel, request)
         except PermissionError:
+            if self.process.poll() is not None:
+                raise
             self.channel.sendall(b"null\n")
             if self.control.recv(8192) != b"null\n":
                 raise AssertionError("Unexpected denial response")

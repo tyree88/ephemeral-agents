@@ -274,4 +274,5 @@ class AuthorizationCases:
 
 
 class AuthorizationTests(AuthorizationCases, unittest.TestCase):
-    launch = LocalWorker
+    def launch(self, alias):
+        return LocalWorker()
