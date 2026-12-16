@@ -30,7 +30,7 @@ class ModelTests(unittest.TestCase):
                        response(tool_calls=[{}, {}]), response(tool_calls=[{"function": {}}])):
             self.infer.side_effect = [result]
             with self.assertRaises(ModelError):
-                self.session.select("alpha")
+                Session(0).select("alpha")
 
     def test_boolean_only(self):
         for content, expected in (("True", True), ("False", False)):
@@ -39,7 +39,18 @@ class ModelTests(unittest.TestCase):
         for answer in (response(content="True: private"), selection(), response(content=1)):
             self.infer.return_value = answer
             with self.assertRaises(ModelError):
-                self.session.compare("east", "east")
+                Session(0).compare("east", "east")
+
+
+    def test_attempt_and_time_caps(self):
+        self.infer.return_value = selection()
+        self.session.select("alpha")
+        with self.assertRaises(ModelError):
+            self.session.select("alpha")
+        self.session.deadline = 0
+        with self.assertRaises(ModelError):
+            self.session.compare("east", "east")
+        self.assertEqual(self.infer.call_count, 1)
 
 
 class EvidenceTests(unittest.TestCase):
@@ -137,6 +148,40 @@ class HandoffTests(unittest.TestCase):
                 run.deliver("reviewer")
             self.assertEqual(self.calls, [])
             self.assertEqual(sum(e["phase"] == "launch" for e in review.authority.events), 1)
+
+
+    def test_bad_final_reply_cannot_repeat_lookup(self):
+        self.infer.side_effect = [selection(), selection()]
+        with self.review.start("owner", self.read, self.launch) as run:
+            for _ in range(2):
+                with self.assertRaises(ModelError):
+                    run.deliver("reviewer")
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.session.calls, 2)
+        self.assertIsNotNone(run.worker.process.poll())
+
+    def test_authority_outage(self):
+        self.infer.return_value = selection()
+        with self.review.start("owner", self.read, self.launch) as run:
+            with patch.object(self.review.authority, "authorize", side_effect=ConnectionError):
+                with self.assertRaises(PermissionError):
+                    run.deliver("reviewer")
+        self.assertEqual(self.calls, [])
+
+    def test_exit_before_publication(self):
+        with self.review.start("owner", self.read, self.launch) as run:
+            def stop(*args):
+                if self.session.calls == 1:
+                    return selection()
+                run.worker.process.kill()
+                run.worker.process.wait(timeout=2)
+                return response(content="True")
+
+            self.infer.side_effect = stop
+            with self.assertRaises(BrokenPipeError):
+                run.deliver("reviewer")
+        self.assertEqual(self.review.cancel("owner"), "cancelled")
+        self.assertEqual(len(self.calls), 1)
 
 
 class EvaluationTests(unittest.TestCase):

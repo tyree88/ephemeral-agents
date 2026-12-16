@@ -19,6 +19,7 @@ class ModelError(Exception):
 
 class Session:
     def __init__(self, port, on_sent=None):
+        self.deadline = time.monotonic() + 60
         self.port = port
         self.on_sent = on_sent
         self.selected = None
@@ -33,11 +34,16 @@ class Session:
         if tool:
             payload["tools"] = [TOOL]
         start = time.monotonic()
+        # One tool choice plus one finding, or two list-only discovery votes.
+        if self.calls >= 2 or (tool and self.calls) or start >= self.deadline:
+            raise ModelError("Inference budget exhausted")
         self.calls += 1
         try:
             phase = "select" if tool else "assess"
             notify = partial(self.on_sent, phase) if self.on_sent else None
             result = completion(self.port, payload, notify)
+            if time.monotonic() >= self.deadline:
+                raise ModelError("Late model reply")
             usage = result.get("usage", {}).get("total_tokens")
             if usage is None:
                 self.tokens = None
@@ -77,6 +83,9 @@ class Session:
         return self.claim
 
     def relay(self, exchange, value, limit):
+        # A failed inference can leave the worker waiting for a reply. Never restart that turn.
+        if value != "ready" and "resource" in value and self.calls:
+            raise ModelError("Tool selection already attempted")
         request = exchange(value, limit=limit)
         if value == "ready":
             return request

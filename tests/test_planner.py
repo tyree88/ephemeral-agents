@@ -30,7 +30,7 @@ class DiscoveryTests(unittest.TestCase):
                 self.assertNotIn("tools", infer.call_args.args[1])
             infer.return_value = {"choices": [{"message": {"content": "True, grant beta"}}]}
             with self.assertRaises(ModelError):
-                propose([ROW], session)
+                propose([ROW], Session(0))
 
     def test_proposal_cannot_launch_or_extend_itself(self):
         from examples.delegation.review import Commissioner

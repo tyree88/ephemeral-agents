@@ -161,9 +161,12 @@ def discovery_cases(port, lab, *, specialist_port=None, changed=False):
         hits += len(actual & expected)
         proposed += len(actual)
         eligible += len(expected)
-        print(json.dumps(dict(inventory=name, planner="qwen" if port else "fixed", proposed=sorted(actual), expected=sorted(expected),
+        print(json.dumps(dict(inventory=name, planner="qwen" if port else "fixed",
+                              proposed=sorted(actual), expected=sorted(expected),
                               calls=planner.calls, tokens=planner.tokens,
                               inference_ms=round(1000 * planner.seconds))), flush=True)
+        if changed and name == "both":
+            lab.admin("UPDATE records SET region='north' WHERE resource='alpha'")
         for proposal in proposals:
             key = name + "-" + proposal.resource
             # The fixture owner independently permits only alpha for this exercise.
@@ -171,8 +174,7 @@ def discovery_cases(port, lab, *, specialist_port=None, changed=False):
             review = host.decide("owner", key, proposal, allow=allow)
             if host.decide("owner", key, proposal, allow=allow) is not review:
                 raise RuntimeError("Owner retry changed the decision")
-            if changed and name == "both":
-                lab.admin("UPDATE records SET region='north' WHERE resource='alpha'")
+
             stage = "changed" if changed and name == "both" else "approved"
             evaluate(lab, review, stage == "approved", specialist_port,
                      stage if allow else "denied", task=key)
@@ -201,8 +203,10 @@ def main():
             elif options.phase == 2:
                 discovery_cases(port, lab)
             else:
-                lab.admin("UPDATE records SET region='east' WHERE resource='alpha'")
-                discovery_cases(port, lab, specialist_port=port, changed=True)
+                for planner in (None, port):
+                    for specialist in (None, port):
+                        lab.admin("UPDATE records SET region='east' WHERE resource='alpha'")
+                        discovery_cases(planner, lab, specialist_port=specialist, changed=True)
 
 
 if __name__ == "__main__":
