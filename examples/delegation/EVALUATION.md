@@ -32,3 +32,53 @@ Earlier prompt probes produced the same answer for opposite inputs. A short equa
 Run `python3 -m examples.delegation.live --phase 2` for Qwen discovery with fixed specialists, or `python3 -m examples.delegation.live --phase 3` to exercise both model roles. Every inference starts with fresh messages. In these fixtures a production resource with unverified residency needs a review. The inventory contains only confidential or restricted production aliases. The model evaluates each status. A strict boolean selects or skips the corresponding host-owned proposal. The model gets no examples of expected outcomes or protected regions during discovery.
 
 The owner fixture permits alpha only. For an empty or all-verified inventory, expect no requests. Flip the unknown status between alpha and beta and the proposed alias should change. When both need investigation, expect two proposals, one launch and one denial. Phase 3 changes alpha to north before the second approved review. The finding must change even though discovery still sees the same status.
+
+## Four-phase reproduction
+
+Run the commands below from a clean checkout with the verified weights in `.scratch/qwen.gguf` or set `MODEL_PATH` to that file elsewhere. No A2A package or hosted API is needed. Run one phase by replacing the loop with a single command, for example `python3 -m examples.delegation.live --phase 4`.
+
+```sh
+set -e
+python3 -m unittest discover -s tests
+examples/postgres/run.sh
+for phase in 1 2 3 4; do
+  python3 -m examples.delegation.live --phase "$phase" --repeat 2
+done
+```
+
+Each command starts a loopback server and disposable Docker resources. Context managers stop the owned server, retire workers and remove the fixture containers and networks. The local model file and cached images remain. The relay uses a 30-second HTTP timeout and refuses late model replies after a 60-second session budget. Each specialist gets one selection and one assessment. The approval deadline includes startup. A failed turn is terminal in this walkthrough. There is no retry or scripted substitute.
+
+### Observed results
+
+Two repetitions per phase on [cab385b](https://github.com/tyree88/ephemeral-agents/tree/cab385ba615eaed6af1f0d731f0a7af48aed9dac) with the baseline model and runtime above. Python 3.12.3 in a clean environment without pip or A2A. [CI on this revision](https://github.com/tyree88/ephemeral-agents/actions/runs/49790439618) exercises model-free checks. Live figures below were measured locally. Launches, reads and publications include both fixed and live controls. Each pair shows expected / observed. Time sums individual HTTP round trips including overlapping waits, so it can exceed elapsed time.
+
+| Phase | Discovery / specialist | Launches | Reads | Published | Model requests | Tokens | Summed ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Fixed / fixed and Qwen | 20 / 20 | 16 / 16 | 8 / 8 | 16 | 2,308 | 1,488 |
+| 2 | Qwen / fixed | 4 / 4 | 4 / 4 | 4 / 4 | 16 | 752 | 532 |
+| 3 | All four pairings | 16 / 16 | 16 / 16 | 16 / 16 | 48 | 3,472 | 2,384 |
+| 4 | Qwen / concurrent Qwen | 16 / 16 | 12 / 12 | 8 / 8 | 44 | 4,536 | 3,468 |
+
+- **Discovery.** Phase 2 produced 8 correct proposals out of 8 proposed and 8 expected. Phase 3’s live planner produced 16/16 with 16 expected. Phase 4 exercised only eligible resources. It yielded 16/16 proposals. Owner rejection does not count as a missed investigation.
+- **Specialists.** Qwen selected the expected tool and alias on 34/34 selection attempts. All 20 published model findings matched admitted evidence. Six further Qwen assessments were withheld during cancellation. Across the measured runs there were zero missing calls, retries, unsupported answers or model failures. The earlier prompt probes and injected failures remain separate.
+- **Enforcement.** Zero excess launches, reads or deliveries. Four admitted reads stopped before tool release. Eight additional reviews stopped between tool release and publication. An observed release means the worker could see the filtered region. Cancellation cannot recall that disclosure.
+- **Concurrency.** In phase 4 the owner approves two independent reviews, either both alpha or alpha and beta. An in-process barrier requires both networkless workers to dispatch tool-selection inference before either consumes the response. The shared server may serialize computation. Each worker has an isolated copy of the data so each database counter has one reader. The peer completes even when A is cancelled. Both target the fixture reviewer. A peer alias and copied handle are rejected before the intended turn.
+
+### Trace of one live pair
+
+In phase 4 with different aliases, Qwen proposed both. The owner approved two assignments. During A’s final inference the owner cancelled A. The relay recorded one database read and one tool release, with no publication. B independently made one read and delivered false to the reviewer. Both processes exited. The same pair with A cancelled before admission measured zero A reads and one B read.
+
+### Negative controls and design decisions
+
+In disposable copies of the implementation for [PR #79](https://github.com/tyree88/ephemeral-agents/pull/79), four independent changes triggered the intended assertions. No setup errors, skips or model abstentions were counted. [Pitfalls and regression links](../../PITFALLS.md#local-models) track the review findings.
+
+| Change | Test | Observed effect |
+| --- | --- | --- |
+| Accept the discovery principal as owner | test_proposal_cannot_launch_or_extend_itself | The self-approval returned without the expected denial |
+| Remove the launch reservation | test_one_launch | Four launches for one decision |
+| Skip comparison to the observed region | test_stale_answer_never_published | A well-formed false claim passed the release path |
+| Bypass completion | test_expiry_before_publication | A late finding escaped after expiry |
+
+[Separate evaluator tests](../../tests/test_model.py) inject a wrong published finding after a valid read and an extra lookup with no answer. Both must fail independently. A malformed model reply cannot count as a verified cancellation.
+
+The policy is deliberately small. A deterministic rule would solve this fixture more cheaply. The model is useful for observing tool selection, mistakes and revocation during inference. Two aliases, short equality questions and repeated rows cannot establish performance on unseen policies. Keep the current model as the regression baseline. Evaluate a larger model only against new held-out scenarios. Remote authentication, production data, paid APIs and simultaneous GPU execution are outside this evidence.
