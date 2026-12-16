@@ -28,31 +28,25 @@ The tests start two local processes, use a simulated clock and count calls to a 
 
 Start with [the example approval](tests/approval.example.json), then follow [the tool](authorization.py) and [the acceptance tests](tests/test_authorization.py). The local tool only returns the region to the assigned worker. It accepts lowercase identifiers and integer durations from 1 to 300 seconds.
 
-## What the tool should see
+## What cancellation changes
 
-The test suite sends requests directly to the tool, bypassing the model. Both agents stay online. Agent A keeps the same authenticated session and task handle throughout. The offline example needs no OAuth issuer.
+This redacted trace comes from [the cancellation test](tests/test_authorization.py#L175-L217). Both workers stay online. The operator approves three assignments for `metadata.read` on `alpha` at time zero. Each lasts up to 300 seconds.
 
-| Time | Request | Expected decision | Storage API calls |
-| --- | --- | --- | ---: |
-| 09:00 | Agent A reads metadata for `alpha` | Allow | 1 |
-| 09:01 | Agent A reads metadata for `beta` | Deny · outside assignment | 0 |
-| 09:02 | Operator cancels A's assignment | Cancellation committed | 0 |
-| 09:03 | Agent A retries `alpha` | Deny · cancelled | 0 |
-| 09:03 | Agent B reads `alpha` under its own assignment | Allow | 1 |
+| Elapsed | Caller | Assignment | Decision | New provider calls |
+| ---: | --- | --- | --- | ---: |
+| 0 s | Worker A | 1 | Allow read and release | 1 |
+| 120 s | Operator | 1 | Cancel | 0 |
+| 120 s | Worker A | 1 | Deny at invocation · `cancelled` | **0** |
+| 120 s | Worker B | 2 | Allow read and release | 1 |
+| 120 s | Worker A | 3 | Allow read and release | 1 |
 
-The last two calls distinguish revoking one assignment from blocking the whole bucket. Counting calls to the storage API verifies that a denial stops the read before it reaches the provider.
+The table replaces random audit references with numbers and groups invocation and release by request ID. The same ID connects a decision to the provider call. Handles, raw messages and provider payloads stay out of the audit log.
 
-## Where it fits
+**Why check twice?** Cancellation before admission stops the call. Cancellation during a read can still prevent delivery. The [in-flight test](tests/test_authorization.py#L219-L244) pauses the provider, cancels the assignment and verifies that one call occurred and no result escaped.
 
-```mermaid
-flowchart LR
-    Owner[Task owner] -->|Approve or cancel| Auth[Ephemeral Agents]
-    Agent[Existing agent] -->|Request an action| Tool[Protected tool or API]
-    Tool -->|Verified caller, task, action, resource| Auth
-    Auth -->|Allow or deny| Tool
-    Tool -->|Only if allowed| Resource[Protected resource]
-    Auth -->|Record decision| Audit[Audit log]
-```
+With the test-only snapshot of permissions at approval time, the four reads make `1, 1, 1, 1` calls. Checking current state changes that to `1, 0, 1, 1`. The [scope test](tests/test_authorization.py#L101-L114) separately verifies that substituting `beta` for `alpha` adds zero calls.
+
+## How the local tool works
 
 ### Integrating an existing agent
 
@@ -76,25 +70,24 @@ The [A2A example in the build plan](BUILD_PLAN.md#b--create-specialists-dynamica
 
 </details>
 
-## Security boundaries
+## Threat model and trust boundaries
 
-- **The tool must control the access path.** If an agent can call the provider directly with broader credentials, it can bypass the tool. In the reference design, only the tool holds provider credentials. Its privileges remain a risk.
-- **Identity assurance depends on the deployment.** A shared host identity cannot distinguish two workers by itself. The local design assumes a trusted launcher and host. It does not sandbox hostile code.
-- **Cancellation governs future decisions.** An operation already admitted may finish. Revocation cannot recover data already returned. A result check can prevent a late response from being delivered.
+- **The tool must control the access path.** If an agent can call the provider directly with broader credentials, it can bypass the tool. The synthetic provider accepts reads of either bucket. In a deployment the tool would retain that standing privilege even after an assignment expired. Compromising the tool could expose both buckets.
+- **Identity assurance depends on the deployment.** A shared host identity cannot distinguish two workers by itself. The host owns the channel mapping, operator identity, permissions and clock. A copied handle or a claimed worker name cannot replace the assigned channel. It does not sandbox hostile code.
+- **Cancellation governs future decisions.** An operation already admitted may finish. Revocation cannot recover data already returned. The release check withholds a result if the assignment has closed or the recipient has changed.
+- **State lives in memory.** A verifier or authority outage denies access. Restarting the authority invalidates all handles and loses retry history and audit events.
 - **Audit records need both identities.** A provider may see only the tool's account. The application must connect each provider operation to the verified agent and assignment that authorized it.
 
-## Roadmap
+## What has been verified
 
-Follow the [implementation tracker](https://github.com/tyree88/ephemeral-agents/issues/1) for dependencies and open tasks.
+[All nine acceptance scenarios](SPEC.md#testing-decisions) run in 15 tests against the Python tool. The worker processes, private pipes and authorization checks run locally and in [GitHub Actions](https://github.com/tyree88/ephemeral-agents/actions/workflows/offline.yml). Time, provider responses, owner permissions and outages are simulated.
 
-The offline comparison runs the same requests twice. After cancellation the test-only snapshot still permits the read. The live check prevents it. An independent assignment for the same worker and a peer on the same bucket both remain usable.
-
-| Milestone | Evidence required |
-| --- | --- |
-| Local policy | Reproduce the table above without a cloud account, containers or a live model. |
-| Worker isolation | Show that B cannot use A's handle with B's own identity. |
-| Optional A2A example | Commission a fresh specialist and return only an approved finding. |
-| Portability | Run the same checks on a second runtime without adding platform-specific policy branches. |
+| Progress | Work | Evidence or next decision |
+| --- | --- | --- |
+| 🟦 Merged | [Local authorization #42](https://github.com/tyree88/ephemeral-agents/pull/42) | Two workers, scoped reads, cancellation and result filtering |
+| 🟩 Verified | [CI #15](https://github.com/tyree88/ephemeral-agents/issues/15) · [Trace #16](https://github.com/tyree88/ephemeral-agents/issues/16) | Clean checkout and the cancellation comparison above |
+| 🟨 Maintainer review | [Distribution #17](https://github.com/tyree88/ephemeral-agents/issues/17) | Choose licensing terms and approve publication |
+| ⬜ Planned | [Portability #18](https://github.com/tyree88/ephemeral-agents/issues/18) · [#19](https://github.com/tyree88/ephemeral-agents/issues/19) | Repeat the same suite with another launcher and identity verifier |
 
 [GKE workload identity](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/workload-identity) and the [OAuth Workload Authorization Grant draft](https://datatracker.ietf.org/doc/html/draft-carleton-workload-authz-grant-02) are optional experiments. No framework, protocol or deployment integration has been verified yet.
 
