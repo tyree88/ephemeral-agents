@@ -3,7 +3,7 @@
 import json
 import select
 import subprocess
-from contextlib import ExitStack
+from contextlib import ExitStack, suppress
 
 
 IMAGE = "busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028"
@@ -48,7 +48,8 @@ class DockerWorker:
             raise OSError("Container verification unavailable") from error
 
     def exchange(self, value):
-        # cat relays one JSON line at a time, just as the local worker relays bytes.
+        if self.process.poll() is not None:
+            raise BrokenPipeError("Worker already exited")
         self.process.stdin.write(json.dumps(value).encode() + b"\n")
         self.process.stdin.flush()
         if not select.select([self.channel], [], [], 10)[0]:
@@ -65,7 +66,8 @@ class DockerWorker:
         try:
             docker("rm", "-f", self.instance_id)
         finally:
-            with self.process:
+            # An exit racing a buffered write can surface again when stdin closes.
+            with suppress(BrokenPipeError), self.process:
                 self.process.kill()
 
 
