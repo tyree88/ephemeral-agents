@@ -14,7 +14,18 @@ def docker(*args):
     return subprocess.check_output(["docker", *args], text=True, timeout=timeout).strip()
 
 
-class DockerWorker:
+class StreamWorker:
+    def exchange(self, value):
+        if self.process.poll() is not None:
+            raise BrokenPipeError("Worker already exited")
+        self.process.stdin.write(json.dumps(value).encode() + b"\n")
+        self.process.stdin.flush()
+        if not select.select([self.channel], [], [], 10)[0]:
+            raise TimeoutError("No worker response")
+        return json.loads(self.channel.readline())
+
+
+class DockerWorker(StreamWorker):
     """The trusted host attaches to a specific container ID, never a worker-supplied name."""
 
     def __init__(self, image=IMAGE, command=("cat",)):
@@ -46,15 +57,6 @@ class DockerWorker:
             return docker("inspect", "-f", "{{.State.Running}}", self.instance_id) == "true"
         except subprocess.SubprocessError as error:
             raise OSError("Container verification unavailable") from error
-
-    def exchange(self, value):
-        if self.process.poll() is not None:
-            raise BrokenPipeError("Worker already exited")
-        self.process.stdin.write(json.dumps(value).encode() + b"\n")
-        self.process.stdin.flush()
-        if not select.select([self.channel], [], [], 10)[0]:
-            raise TimeoutError("No container response")
-        return json.loads(self.channel.readline())
 
     def invoke(self, tool, message):
         request = self.exchange(message)

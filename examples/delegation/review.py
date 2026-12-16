@@ -1,11 +1,36 @@
 """Local commissioning example. Only the trusted host calls this module."""
 
 import secrets
+import subprocess
+import sys
 import time
+from contextlib import contextmanager, suppress
+from pathlib import Path
 from dataclasses import dataclass
 from threading import Lock
 
 from authorization import Authority
+from workers import Host, StreamWorker
+
+PROGRAM = Path(__file__).with_name("specialist.py")
+
+
+class Specialist(StreamWorker):
+    def __init__(self, alias):
+        self.process = subprocess.Popen(
+            [sys.executable, "-I", "-S", str(PROGRAM)], env={},
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        )
+        self.instance_id = self.process.pid
+        self.channel = self.process.stdout
+
+    def proves(self, channel):
+        return channel is self.channel and self.process.poll() is None
+
+    def close(self):
+        with suppress(BrokenPipeError), self.process:
+            self.process.kill()
+
 
 
 @dataclass(frozen=True)
@@ -67,3 +92,34 @@ class Review:
             "owner", worker=self.alias, recipient=self.alias, resource=self.resource,
             action=proposal.action, duration=seconds, request_key=key,
         )
+        self._lock = Lock()
+        self._claimed = False
+
+    def cancel(self, actor):
+        return self.authority.close(actor, self._handle, "cancelled")
+
+    @contextmanager
+    def start(self, actor, launch=Specialist):
+        if actor != "owner":
+            raise PermissionError("Owner required")
+        with self._lock:
+            if self._claimed:
+                raise PermissionError("Already claimed")
+            self.authority.authorize(self.alias, self._handle, "metadata.read",
+                                     self.resource, self.alias, "launch")
+            self._claimed = True
+
+        # Cancellation must remain possible while the worker starts or waits for I/O.
+        host = Host(launch)
+        try:
+            worker = host.start(self.alias)
+            if worker.exchange("ready") != "ready":
+                raise PermissionError("Unexpected worker")
+            self.authority.authorize(host.verify(worker.channel), self._handle, "metadata.read",
+                                     self.resource, self.alias, "bind")
+            yield worker
+        finally:
+            try:
+                self.cancel("owner")
+            finally:
+                host.close()

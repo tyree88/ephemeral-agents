@@ -44,3 +44,59 @@ class ApprovalTests(unittest.TestCase):
             approve("beta")
         with self.assertRaises(ValueError):
             approve(seconds=61)
+
+
+class LaunchTests(unittest.TestCase):
+    def setUp(self):
+        self.now = 0
+        self.host = Commissioner(lambda: self.now)
+        self.review = self.approve("a")
+
+    def approve(self, key, resource="alpha"):
+        return self.host.decide("owner", key, Proposal(resource), allow=True)
+
+    def test_one_launch(self):
+        def attempt(_):
+            try:
+                with self.review.start("owner") as worker:
+                    return worker.instance_id
+            except PermissionError:
+                return None
+
+        with ThreadPoolExecutor(4) as pool:
+            self.assertEqual(sum(bool(x) for x in pool.map(attempt, range(8))), 1)
+        self.assertIsNone(attempt(0))
+        self.assertIs(self.approve("a"), self.review)
+
+    def test_no_unauthorized_start(self):
+        for actor in ("discovery", "specialist"):
+            with self.assertRaises(PermissionError), self.review.start(actor, self.fail):
+                self.fail()
+        self.review.cancel("owner")
+        with self.assertRaises(PermissionError), self.review.start("owner", self.fail):
+            self.fail()
+        other = self.approve("b")
+        self.now = 60
+        with self.assertRaises(PermissionError), other.start("owner", self.fail):
+            self.fail()
+
+    def test_partial_start(self):
+        from examples.delegation.review import Specialist
+
+        for mode in ("cancel", "expire", "failed"):
+            review = self.approve(mode)
+            worker = Specialist(review.alias)
+            self.addCleanup(worker.close)
+
+            def launch(alias):
+                if mode == "cancel":
+                    review.cancel("owner")
+                elif mode == "expire":
+                    self.now += 60
+                else:
+                    worker.exchange = lambda _: "failed"
+                return worker
+
+            with self.assertRaises(PermissionError), review.start("owner", launch):
+                self.fail()
+            self.assertIsNotNone(worker.process.poll())
