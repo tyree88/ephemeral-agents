@@ -174,6 +174,9 @@ class Execution:
         if (type(reply) is not dict or set(reply) != {"matches_east"}
                 or type(reply["matches_east"]) is not bool):
             raise PermissionError("Invalid finding")
+        # Schema validation alone cannot catch a stale but well-formed answer.
+        if reply["matches_east"] != (result["region"] == "east"):
+            raise PermissionError("Unsupported finding")
         return Finding(**reply)
 
     def deliver(self, recipient):

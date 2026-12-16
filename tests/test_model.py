@@ -31,3 +31,34 @@ class ModelTests(unittest.TestCase):
             self.infer.side_effect = [result]
             with self.assertRaises(ModelError):
                 self.session.select("alpha")
+
+    def test_boolean_only(self):
+        for content, expected in (("True", True), ("False", False)):
+            self.infer.return_value = response(content=content)
+            self.assertIs(self.session.compare("east", "east"), expected)
+        for answer in (response(content="True: private"), selection(), response(content=1)):
+            self.infer.return_value = answer
+            with self.assertRaises(ModelError):
+                self.session.compare("east", "east")
+
+
+class EvidenceTests(unittest.TestCase):
+    def test_stale_answer_never_published(self):
+        from examples.delegation.review import Commissioner, Proposal
+
+        for region, claim in (("east", False), ("north", True)):
+            review = Commissioner().decide("owner", "test", Proposal("alpha"), allow=True)
+            calls = []
+
+            def lookup(alias, request_id):
+                calls.append(request_id)
+                return {"region": region}
+
+            with self.assertRaisesRegex(PermissionError, "Unsupported finding"):
+                with review.start("owner", lookup) as run:
+                    run.worker.exchange = lambda value, **kw: (
+                        value if "resource" in value else {"matches_east": claim})
+                    run.deliver("reviewer")
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls, review.releases())
+            self.assertEqual(review.cancel("owner"), "cancelled")
