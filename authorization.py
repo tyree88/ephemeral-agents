@@ -22,3 +22,16 @@ class Request:
             raise ValueError("Unsupported operation")
         if type(self.duration) is not int or not 1 <= self.duration <= 300:
             raise ValueError("Expected 1 to 300 seconds")
+
+
+class Authority:
+    def __init__(self, permissions, clock):
+        self.permissions = frozenset(permissions)
+        self.clock = clock
+
+    def check_owner(self, owner, request):
+        # This read-only tool returns its finding directly to the calling worker.
+        if (owner, request.worker, request.resource) not in self.permissions:
+            raise PermissionError("Approval denied")
+        if request.recipient != request.worker:
+            raise PermissionError("Approval denied")
