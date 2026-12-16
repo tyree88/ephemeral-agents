@@ -35,7 +35,7 @@ The authority delivers a handle to the assigned worker through a trusted channel
 
 ## Local implementation choices
 
-Use Python's standard library for the first local slice unless an existing project constraint emerges. A trusted parent owns state and gives each child an independent private communication channel. The parent binds each channel to the worker it started and derives the principal from that channel. Client-supplied identity fields have no authority. Keep simulated owners and clock controls outside the worker interface. Provide a single offline test command, proposed as `python3 -m unittest discover -s tests`.
+Use Python's standard library for the first local slice unless an existing project constraint emerges. A trusted parent owns state and gives each child an independent private communication channel. The parent binds each channel to the worker it started and derives the principal from that channel. Client-supplied identity fields have no authority. Keep simulated owners and clock controls outside the worker interface. Run the local suite with `python3 -m unittest discover -s tests`.
 
 The synthetic provider holds alpha and beta and allows both to the tool. This prevents provider restrictions from masking a missing authorization decision. Its counter sits at provider entry. Pause a controlled response to test cancellation during a read. Keep the frozen-permissions comparator confined to test fixtures.
 

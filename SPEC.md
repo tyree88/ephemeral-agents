@@ -45,7 +45,7 @@ Bind an independently authenticated worker to an approved operation, resource, r
 
 ## Testing Decisions
 
-**Primary acceptance boundary:** exercise the public protected-tool interface directly with two authenticated clients. Use owner operations for setup and cancellation. Observe returned decisions, released fields, redacted audit events and provider call deltas. Avoid testing private methods, internal storage layout or model compliance. No executable test suite exists yet. The design's three-read example and the reviewed projects' worker binding and revocation examples supply prior art.
+**Primary acceptance boundary:** exercise the public protected-tool interface directly with two authenticated clients. Use owner operations for setup and cancellation. Observe returned decisions, released fields, redacted audit events and provider call deltas. Avoid testing private methods, internal storage layout or model compliance. The design's three-read example and the reviewed projects' worker binding and revocation examples supply prior art.
 
 | ID | Exercise | Required observation |
 |---|---|---|
@@ -59,7 +59,7 @@ Bind an independently authenticated worker to an approved operation, resource, r
 | T8 | Inspect the trace with sentinel credentials and private payload fields present in the fixture. | Correlate calls and decision reasons. No usable handles, secrets, prompts or raw payloads appear. |
 | T9 | Replay T4 offline with only the decision strategy changed to a test-only issuance snapshot. | Both allow the first read. The snapshot allows the stale read and the live policy denies it. B succeeds in both. |
 
-Run T1–T9 on a clean checkout before claiming the offline milestone. Repeat the behavioral suite on a second runtime before claiming portability. No implementation checks have run yet.
+Run T1–T9 on a clean checkout before claiming the offline milestone. Repeat the behavioral suite on a second runtime before claiming portability.
 
 ## Out of Scope
 
