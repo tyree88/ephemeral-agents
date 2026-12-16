@@ -30,7 +30,7 @@ Start with [the example approval](tests/approval.example.json), then follow [the
 
 ## What cancellation changes
 
-This redacted trace comes from [the cancellation test](tests/test_authorization.py#L175-L217). Both workers stay online. The operator approves three assignments for `metadata.read` on `alpha` at time zero. Each lasts up to 300 seconds.
+This redacted trace comes from [the cancellation test](tests/test_authorization.py#L175-L217). Both workers stay online. The operator approves three assignments for `metadata.read` on `alpha` at time zero. Each lasts up to 300 seconds. The local example uses opaque handles and a simulated clock. It needs no OAuth issuer.
 
 | Elapsed | Caller | Assignment | Decision | New provider calls |
 | ---: | --- | --- | --- | ---: |
@@ -48,6 +48,10 @@ With the test-only snapshot of permissions at approval time, the four reads make
 
 ## How the local tool works
 
+![GitHub Actions runs the two-worker test. The metadata tool checks the live assignment before reading storage and again before returning the region.](docs/offline.svg)
+
+Follow the **green** request from either worker. The **red** policy checks run inside the trusted host. A denial at the first check prevents a storage call. A denial at the second withholds the region. The **blue** test harness plays the operator and counts calls.
+
 ### Integrating an existing agent
 
 1. **Establish identity.** Configure a trusted way to verify the caller. A local launcher might bind a private channel to a worker process. A hosted service might validate a platform-issued identity. An agent name supplied in a prompt proves nothing.
@@ -60,7 +64,7 @@ The agent can be a long-running assistant, a queue worker or a specialist create
 <details>
 <summary>What if one agent commissions another?</summary>
 
-A discovery agent can list buckets. It has permission to request an assessment, but it cannot inspect bucket configuration itself.
+In the proposed A2A example, a discovery agent can list buckets. It has permission to request an assessment, but it cannot inspect bucket configuration itself.
 
 An assessment owner separately approves a specialist to read metadata for `alpha`. The application's orchestrator launches the specialist. Ephemeral Agents verifies the specialist's identity and binds it to the approved assignment. The discovery agent receives only the permitted finding.
 
@@ -73,7 +77,7 @@ The [A2A example in the build plan](BUILD_PLAN.md#b--create-specialists-dynamica
 ## Threat model and trust boundaries
 
 - **The tool must control the access path.** If an agent can call the provider directly with broader credentials, it can bypass the tool. The synthetic provider accepts reads of either bucket. In a deployment the tool would retain that standing privilege even after an assignment expired. Compromising the tool could expose both buckets.
-- **Identity assurance depends on the deployment.** A shared host identity cannot distinguish two workers by itself. The host owns the channel mapping, operator identity, permissions and clock. A copied handle or a claimed worker name cannot replace the assigned channel. It does not sandbox hostile code.
+- **Identity assurance depends on the deployment.** A shared host identity cannot distinguish two workers by itself. The host owns the channel mapping, operator identity, permissions and clock. A copied handle or a claimed worker name cannot replace the assigned channel. The host provides no sandbox for hostile code.
 - **Cancellation governs future decisions.** An operation already admitted may finish. Revocation cannot recover data already returned. The release check withholds a result if the assignment has closed or the recipient has changed.
 - **State lives in memory.** A verifier or authority outage denies access. Restarting the authority invalidates all handles and loses retry history and audit events.
 - **Audit records need both identities.** A provider may see only the tool's account. The application must connect each provider operation to the verified agent and assignment that authorized it.
