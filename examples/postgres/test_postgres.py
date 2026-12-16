@@ -5,8 +5,10 @@ from contextlib import ExitStack
 
 from demo import invoke_and_reply
 from fixture import docker, fixture
-from provider import Unavailable
-from gateway import Gateway
+from provider import Postgres, Unavailable
+from gateway import Gateway, IMAGE
+from examples.delegation.review import Commissioner, Finding, PROGRAM, discover
+from workers import DockerWorker
 
 
 class DatabaseTests(unittest.TestCase):
@@ -156,8 +158,67 @@ class DatabaseTests(unittest.TestCase):
                 lookup()
 
 
+class DelegationTests(unittest.TestCase):
+    def test_dynamic_specialists(self):
+        launches = []
+
+        def launch(alias):
+            launches.append(alias)
+            return DockerWorker(IMAGE, ("python", "-I", "-S", "-u", "-c", PROGRAM.read_text()))
+
+        with fixture() as lab:
+            host = Commissioner()
+            reader = Postgres(lab.reader)
+            alpha, beta = discover([{"resource": "alpha"}, {"resource": "beta"}])
+            self.assertIsNone(host.decide("owner", "denied", beta, allow=False))
+            self.assertEqual((launches, lab.lookups()), ([], 0))
+
+            def approve(key):
+                return host.decide("owner", key, alpha, allow=True)
+
+            first, peer = approve("first"), approve("peer")
+            with first.start("owner", reader, launch) as a, peer.start("owner", reader, launch) as b:
+                self.assertEqual(len(set(launches)), 2)
+                self.assertNotEqual(a.worker.instance_id, b.worker.instance_id)
+                for run in (a, b):
+                    self.assertEqual(docker("inspect", "-f", "{{.HostConfig.NetworkMode}}",
+                                            run.worker.instance_id), "none")
+                self.assertEqual(a._read(), {"region": "east"})
+                self.assertEqual(lab.lookups(), 1)
+                lab.admin("UPDATE records SET region='north' WHERE resource='alpha'")
+                first.cancel("owner")
+                with self.assertRaises(PermissionError):
+                    a.deliver("reviewer")
+                self.assertIsNone(a.worker.process.poll())
+                self.assertEqual(lab.lookups(), 1)
+                self.assertEqual(b.deliver("reviewer"), Finding(False))
+                self.assertEqual(lab.lookups(), 2)
+
+            race = approve("race")
+
+            def cancel_after_read(resource, request_id):
+                result = reader(resource, request_id)
+                race.cancel("owner")
+                return result
+
+            with race.start("owner", cancel_after_read, launch) as run:
+                with self.assertRaises(PermissionError):
+                    run.deliver("reviewer")
+                self.assertEqual(lab.lookups(), 3)
+                self.assertEqual(race.authority.events[-1]["phase"], "release")
+
+            with approve("fresh").start("owner", reader, launch) as fresh:
+                self.assertEqual(fresh.deliver("reviewer"), Finding(False))
+                with self.assertRaises(PermissionError):
+                    fresh.tool.invoke(fresh.worker.channel, dict(
+                        handle=first._handle, action="metadata.read", resource="alpha"))
+                self.assertEqual(lab.lookups(), 4)
+            self.assertEqual(len(launches), 4)
+
+
 if __name__ == "__main__":
-    suite = unittest.defaultTestLoader.loadTestsFromTestCase(DatabaseTests)
-    result = unittest.TextTestRunner(verbosity=2).run(suite)
-    if not result.testsRun or result.skipped or not result.wasSuccessful():
-        raise SystemExit(1)
+    for cases in (DatabaseTests, DelegationTests):
+        suite = unittest.defaultTestLoader.loadTestsFromTestCase(cases)
+        result = unittest.TextTestRunner(verbosity=2).run(suite)
+        if not result.testsRun or result.skipped or not result.wasSuccessful():
+            raise SystemExit(1)

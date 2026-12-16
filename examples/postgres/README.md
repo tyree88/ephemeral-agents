@@ -9,7 +9,7 @@ python3 examples/postgres/fixture.py
 examples/postgres/run.sh
 ```
 
-The first command checks readiness, seeds two rows and verifies privileges. The second runs eight direct tests using disposable fixtures. See [which safeguards the tests caught when deliberately broken](MUTATIONS.md). Expect zero reads on a denial before admission and one read with no result if the owner cancels after the lookup. [Hosted direct checks](https://github.com/tyree88/ephemeral-agents/actions/runs/49782622134) run independently of model inference.
+The first command checks readiness, seeds two rows and verifies privileges. The second runs eight direct tests and one [dynamic delegation check](../delegation/README.md) using disposable fixtures. See [which safeguards the tests caught when deliberately broken](MUTATIONS.md). Expect zero reads on a denial before admission and one read with no result if the owner cancels after the lookup. [Hosted direct checks](https://github.com/tyree88/ephemeral-agents/actions/runs/49782622134) run independently of model inference.
 
 ## Run the agent
 

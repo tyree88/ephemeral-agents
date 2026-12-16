@@ -16,6 +16,16 @@ A tool that checks only the token signature and expiry could still allow the rea
 
 The agent can stay online for days while each assignment grants access for minutes.
 
+## Delegate a review without giving discovery read access
+
+Run `python3 -m examples.delegation.demo` from the repository root on Unix with Python 3.12. A list-only agent proposes two resources. The owner rejects beta and approves two independent reviews of alpha. Cancel A while both processes are running. A makes **zero reads**. B makes **one read** and returns a boolean to the designated reviewer.
+
+![Discovery proposes work. An owner approves a single worker. The host checks the live assignment before reading, releasing the region and publishing the finding.](docs/delegation.svg)
+
+Red marks the owner decision and live assignment. Green shows how the host relays requests between the specialist and protected tool. Only the tool reads the purple data source. A cancellation can still stop publication after the worker has computed its finding.
+
+[Run the example and inspect the negative controls](examples/delegation/README.md) · [Optional A2A follow-up](https://github.com/tyree88/ephemeral-agents/issues/20)
+
 ## Try it with a real agent and PostgreSQL
 
 [Developer quickstart](examples/postgres/README.md) · [Live model trace](examples/postgres/README.md#observed-live-run) · [Integration tests](examples/postgres/test_postgres.py)
@@ -111,19 +121,6 @@ To try another launcher, reuse [AuthorizationCases](tests/test_authorization.py)
 
 The agent can be a long-running assistant, a queue worker or a specialist created on demand. The integration point is the tool or API that performs the action. A framework, messaging protocol or cloud provider should be replaceable without changing the authorization rules.
 
-<details>
-<summary>What if one agent commissions another?</summary>
-
-In the proposed A2A example, a discovery agent can list buckets. It has permission to request an assessment, but it cannot inspect bucket configuration itself.
-
-An assessment owner separately approves a specialist to read metadata for `alpha`. The application's orchestrator launches the specialist. Ephemeral Agents verifies the specialist's identity and binds it to the approved assignment. The discovery agent receives only the permitted finding.
-
-The specialist's authority comes from the assessment owner. The parent cannot grant itself more permissions by creating a child, and it never receives the child's credentials.
-
-The [A2A example in the build plan](BUILD_PLAN.md#b--create-specialists-dynamically-over-a2a) explores this case. A single existing agent could use the same authorization model without an orchestrator.
-
-</details>
-
 ## Threat model and trust boundaries
 
 - **The tool must control the access path.** If an agent can call the provider directly with broader credentials, it can bypass the tool. The synthetic provider accepts reads of either bucket. In a deployment the tool would retain that standing privilege even after an assignment expired. Compromising the tool could expose both buckets.
@@ -144,6 +141,7 @@ The [A2A example in the build plan](BUILD_PLAN.md#b--create-specialists-dynamica
 | 🟩 Verified locally | [Portability #18](https://github.com/tyree88/ephemeral-agents/issues/18) · [#19](https://github.com/tyree88/ephemeral-agents/issues/19) | Shared tests pass on process and Docker workers |
 | 🟩 Verified locally | [SPIFFE/SPIRE #45–52](https://github.com/tyree88/ephemeral-agents/milestone/1) | Renewal preserves scope. Replacement needs approval. |
 | 🟩 Verified locally and in CI | [PostgreSQL #54–62](https://github.com/tyree88/ephemeral-agents/milestone/2) | Direct checks in CI. Model walkthrough verified locally. |
+| 🟩 Verified locally | [Dynamic delegation](https://github.com/tyree88/ephemeral-agents/milestone/3) | Dynamic workers, fixed program, independent approvals and measured PostgreSQL reads |
 
 [GKE workload identity](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/workload-identity) and the [OAuth Workload Authorization Grant draft](https://datatracker.ietf.org/doc/html/draft-carleton-workload-authz-grant-02) are optional experiments. A2A, cloud identities and OAuth token exchange remain untested.
 
@@ -153,10 +151,10 @@ Each source links to the code, documentation or specification that informed a de
 
 | Source | Idea we drew from it | How we plan to apply it | Checks |
 | --- | --- | --- | --- |
-| [Agent Principal Profiles][Agent Principal Profiles] | A specialist needs its own authorization when another agent requests work. | Check the requester against an independent approval. Return only the approved finding. | [A4](BUILD_PLAN.md#a--prove-the-permission-boundary-locally), [B4](BUILD_PLAN.md#b--create-specialists-dynamically-over-a2a) |
-| [kube-agents][task credential] | A task credential is bound to a specific worker. | Reject a copied task handle when the authenticated worker differs from the assigned worker. | [A9](BUILD_PLAN.md#a--prove-the-permission-boundary-locally), [B3a](BUILD_PLAN.md#b--create-specialists-dynamically-over-a2a) |
+| [Agent Principal Profiles][Agent Principal Profiles] | A specialist needs its own authorization when another agent requests work. | Check the requester against an independent approval. Return only the approved finding. | [A4](BUILD_PLAN.md#a--prove-the-permission-boundary-locally), [B4](BUILD_PLAN.md#b--dynamic-specialist-delegation) |
+| [kube-agents][task credential] | A task credential is bound to a specific worker. | Reject a copied task handle when the authenticated worker differs from the assigned worker. | [A9](BUILD_PLAN.md#a--prove-the-permission-boundary-locally), [B3a](BUILD_PLAN.md#b--dynamic-specialist-delegation) |
 | [AgentWrit][revocation] | A broker can revoke access at the task level. | Check live assignment state at the tool on every call. Cancel one worker while another keeps reading the same bucket. | [A7](BUILD_PLAN.md#a--prove-the-permission-boundary-locally), [A10](BUILD_PLAN.md#a--prove-the-permission-boundary-locally) |
-| [Agent Substrate][Agent Substrate] | A trusted gateway can keep provider credentials outside the agent. | Keep credentials in the tool service. Verify that workers cannot access storage directly in the GKE example. | [B4](BUILD_PLAN.md#b--create-specialists-dynamically-over-a2a), [G6](BUILD_PLAN.md#g--optional-gke-deployment) |
+| [Agent Substrate][Agent Substrate] | A trusted gateway can keep provider credentials outside the agent. | Keep credentials in the tool service. Verify that workers cannot access storage directly in the GKE example. | [B4](BUILD_PLAN.md#b--dynamic-specialist-delegation), [G6](BUILD_PLAN.md#g--optional-gke-deployment) |
 | [Agent Credential Broker][Agent Credential Broker] | Kubernetes TokenReview provides audience and workload evidence. | In the GKE example, require a verified pod UID and match it to the Job and assignment. | [G4](BUILD_PLAN.md#g--optional-gke-deployment) |
 | [Claude Managed Agents][Claude Managed Agents] | An agent identity can span multiple sessions. | Test assignment cancellation independently of token expiry in the optional grant flow. | [C5](BUILD_PLAN.md#c--optional-wag-experiment), [C6](BUILD_PLAN.md#c--optional-wag-experiment) |
 | [OAuth WAG draft 02][WAG draft 02] | A workload can request access under its own identity. | In the optional exchange, distinguish the signed grant from the API access token. Reject both paths after cancellation. | [C2](BUILD_PLAN.md#c--optional-wag-experiment), [C5](BUILD_PLAN.md#c--optional-wag-experiment) |
