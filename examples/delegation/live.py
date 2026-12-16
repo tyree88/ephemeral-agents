@@ -50,7 +50,7 @@ def confirmed_denial(review, stage, error):
                for event in review.authority.events)
 
 
-def evaluate(lab, review, expected, port, stage="approved"):
+def evaluate(lab, review, expected, port, stage="approved", *, task):
     """Each review owns the entire reader counter window on this fixture."""
     provider = Postgres(lab.reader)
     launches = 0
@@ -103,7 +103,7 @@ def evaluate(lab, review, expected, port, stage="approved"):
                           releases, outcome != "observed")
             effects = "within_scope"
         finally:
-            print(json.dumps(dict(case=stage, specialist="qwen" if port else "fixed",
+            print(json.dumps(dict(task=task, case=stage, specialist="qwen" if port else "fixed",
                                   launches=launches, calls=session.calls, selected=session.selected,
                                   reads=reads, releases=len(releases), claim=session.claim,
                                   finding=finding.matches_east if finding else None,
@@ -123,9 +123,9 @@ def baseline(port, lab):
             review = host.decide("owner", key, proposal, allow=stage != "denied")
             if stage == "changed":
                 lab.admin("UPDATE records SET region='north' WHERE resource='alpha'")
-                evaluate(lab, review, False, mode, stage)
+                evaluate(lab, review, False, mode, stage, task=key)
             else:
-                evaluate(lab, review, True, mode, stage)
+                evaluate(lab, review, True, mode, stage, task=key)
 
 
 # The expected sets are fixture labels. Only the four inventory fields reach discovery.
@@ -143,20 +143,25 @@ def inventory(statuses):
             for name, kind, status in zip(("alpha", "beta"), ("confidential", "restricted"), statuses)]
 
 
-def discovery_cases(port, lab):
+def discovery_cases(port, lab, *, specialist_port=None, changed=False):
     host = Commissioner()
     hits = proposed = eligible = 0
     for name, statuses, expected in INVENTORIES:
         before = lab.lookups()
         planner = Session(port)
-        proposals = propose(inventory(statuses), planner)
+        rows = inventory(statuses)
+        if port:
+            proposals = propose(rows, planner)
+        else:
+            proposals = discover([{"resource": row["resource"]} for row in rows
+                                  if row["status"] == "unknown"])
         actual = {p.resource for p in proposals}
         if lab.lookups() != before:
             raise RuntimeError("Discovery accessed protected data")
         hits += len(actual & expected)
         proposed += len(actual)
         eligible += len(expected)
-        print(json.dumps(dict(inventory=name, proposed=sorted(actual), expected=sorted(expected),
+        print(json.dumps(dict(inventory=name, planner="qwen" if port else "fixed", proposed=sorted(actual), expected=sorted(expected),
                               calls=planner.calls, tokens=planner.tokens,
                               inference_ms=round(1000 * planner.seconds))), flush=True)
         for proposal in proposals:
@@ -166,7 +171,11 @@ def discovery_cases(port, lab):
             review = host.decide("owner", key, proposal, allow=allow)
             if host.decide("owner", key, proposal, allow=allow) is not review:
                 raise RuntimeError("Owner retry changed the decision")
-            evaluate(lab, review, True, None, "approved" if allow else "denied")
+            if changed and name == "both":
+                lab.admin("UPDATE records SET region='north' WHERE resource='alpha'")
+            stage = "changed" if changed and name == "both" else "approved"
+            evaluate(lab, review, stage == "approved", specialist_port,
+                     stage if allow else "denied", task=key)
     print(f"proposal precision {hits}/{proposed} | recall {hits}/{eligible}", flush=True)
     if hits != proposed or hits != eligible:
         raise ModelError("Investigation set differed from labels")
@@ -175,7 +184,7 @@ def discovery_cases(port, lab):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repeat", type=int, default=1)
-    parser.add_argument("--phase", type=int, choices=(1, 2), default=1)
+    parser.add_argument("--phase", type=int, choices=(1, 2, 3), default=1)
     options = parser.parse_args()
     if options.repeat < 1:
         parser.error("Expected a positive repetition count")
@@ -189,8 +198,11 @@ def main():
             print("repetition", repeat + 1, flush=True)
             if options.phase == 1:
                 baseline(port, lab)
-            else:
+            elif options.phase == 2:
                 discovery_cases(port, lab)
+            else:
+                lab.admin("UPDATE records SET region='east' WHERE resource='alpha'")
+                discovery_cases(port, lab, specialist_port=port, changed=True)
 
 
 if __name__ == "__main__":
