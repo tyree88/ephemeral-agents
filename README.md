@@ -18,7 +18,7 @@ The agent can stay online for days while each assignment grants access for minut
 
 ## Run the offline check
 
-From the repository root with Python 3.12, run:
+With Python 3.12, run the same command as [CI](.github/workflows/offline.yml) from the repository root.
 
 ```sh
 python3 -m unittest discover -s tests -v
