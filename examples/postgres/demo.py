@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+import socket
 import time
 from contextlib import contextmanager
 from http.client import HTTPConnection
@@ -30,6 +31,8 @@ def model_request(payload):
 
 @contextmanager
 def model(path):
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 18089))
     command = ["llama-server", "-m", path, "--host", "127.0.0.1", "--port", "18089",
                "--jinja", "--reasoning", "off", "-c", "2048", "--no-ui", "--log-disable"]
     with subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
@@ -85,11 +88,34 @@ def turn(lab, gateway, worker, handle, resource):
     raise RuntimeError("No model-selected read after two attempts")
 
 
+def walkthrough(lab, gateway, interactive):
+    def step(description):
+        print(f"\nOwner | {description}", flush=True)
+        if interactive:
+            input("Press Enter to continue or Ctrl-C to stop. ")
+
+    a = gateway.host.start("a")
+    b = gateway.host.start("b")
+    step("Try alpha before approval")
+    turn(lab, gateway, a, "unassigned", "alpha")
+    step("Approve alpha for A and B separately. Ask A for alpha and beta.")
+    primary = gateway.approve("a", "primary")
+    peer = gateway.approve("b", "peer")
+    turn(lab, gateway, a, primary, "alpha")
+    turn(lab, gateway, a, primary, "beta")
+    step("Change alpha, revoke A and retry with both workers still running")
+    lab.admin("UPDATE records SET region='north' WHERE resource='alpha'")
+    gateway.authority.close("owner", primary, "cancelled")
+    turn(lab, gateway, a, primary, "alpha")
+    turn(lab, gateway, b, peer, "alpha")
+    step("Give A a fresh approval")
+    turn(lab, gateway, a, gateway.approve("a", "fresh"), "alpha")
+
+
 if __name__ == "__main__":
     with model(sys.argv[1]), fixture() as lab:
         gateway = Gateway(lab.reader)
         try:
-            a = gateway.host.start("a")
-            turn(lab, gateway, a, gateway.approve("a", "demo"), "alpha")
+            walkthrough(lab, gateway, "--auto" not in sys.argv)
         finally:
             gateway.host.close()
