@@ -85,6 +85,20 @@ class Peer:
         return (channel is self.channel and channel.fileno() >= 0
                 and self.process.poll() is None and matches(channel, self.role))
 
+    def invoke(self, tool, message):
+        self.control.send(json.dumps(message).encode())
+        with self.channel.makefile("rb") as stream:
+            request = json.loads(stream.readline(8192))
+        try:
+            result = tool.invoke(self.channel, request)
+        except PermissionError:
+            self.channel.sendall(b"null\n")
+            if self.control.recv(8192) != b"null\n":
+                raise AssertionError("Unexpected denial response")
+            raise
+        self.channel.sendall(json.dumps(result).encode() + b"\n")
+        return json.loads(self.control.recv(8192))
+
     def close(self):
         if self.channel:
             self.channel.close()
