@@ -1,6 +1,9 @@
 import json
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
+from unittest.mock import patch
 
 from authorization import Authority, MetadataTool, Request
 from scenario import IssuanceSnapshot, LocalWorker, Scenario
@@ -15,24 +18,6 @@ class ProviderTests(unittest.TestCase):
         for bucket in ("alpha", "beta"):
             self.assertIn("private", lab.metadata(bucket, "sample"))
         self.assertEqual(len(lab.calls), 2)
-
-
-class RequestTests(unittest.TestCase):
-    def test_bounded_request(self):
-
-        Request(**EXAMPLE)
-        for key, values in {
-            "duration": [0, -1, 301, True, 1.5, "5"],
-            "resource": ["*", "../alpha", "alpha ", "alpha/beta", None],
-            "worker": ["", "*"],
-            "recipient": ["*"],
-            "action": ["write", "*"],
-            "request_key": ["", "a" * 65],
-            "command": ["unexpected"],
-        }.items():
-            for value in values:
-                with self.subTest(key=key, value=value), self.assertRaises((TypeError, ValueError)):
-                    Request(**{**EXAMPLE, key: value})
 
 
 class AuthorizationTests(unittest.TestCase):
@@ -58,6 +43,21 @@ class AuthorizationTests(unittest.TestCase):
         self.channels = {self.clients[1].channel: self.a, self.clients[2].channel: self.b}
         self.tool = MetadataTool(self.auth, self.channels.get, self.lab.metadata)
 
+    def test_bounded_request(self):
+        for key, values in {
+            "duration": [0, -1, 301, True, 1.5, "5"],
+            "resource": ["*", "../alpha", "alpha ", "alpha/beta", None],
+            "worker": ["", "*"],
+            "recipient": ["*"],
+            "action": ["write", "*"],
+            "request_key": ["", "a" * 65],
+            "command": ["unexpected"],
+        }.items():
+            for value in values:
+                with self.subTest(key=key, value=value), self.assertRaises((TypeError, ValueError)):
+                    self.approval(**{key: value})
+
+
     def test_approval_requires_owner_scope(self):
         for owner, change in [
             ("unknown", {}),
@@ -67,6 +67,12 @@ class AuthorizationTests(unittest.TestCase):
         ]:
             with self.subTest(owner=owner, change=change), self.assertRaises(PermissionError):
                 self.auth.approve(owner, **{**EXAMPLE, **change})
+
+    def test_simultaneous_retries_issue_one_handle(self):
+        with ThreadPoolExecutor(4) as pool:
+            handles = list(pool.map(lambda _: self.approval(), range(8)))
+        self.assertEqual(len(set(handles)), 1)
+        self.assertEqual(len(self.auth.events), 1)
 
     def test_owner_scoped_retries(self):
         first = self.auth.approve(self.owner, **EXAMPLE)
@@ -96,7 +102,11 @@ class AuthorizationTests(unittest.TestCase):
         handle = self.approval()
         self.assertEqual(self.read(handle), {"region": "east"})
         self.assertEqual(len(self.lab.calls), 1)
-        for target in ("beta", "alpha/../beta", "*", ["alpha"]):
+        self.denied(handle, resource="beta")
+        event = self.auth.events[-1]
+        self.assertEqual(event["approved_resource"], "alpha")
+        self.assertEqual(event["requested_resource"], "beta")
+        for target in ("alpha/../beta", "*", ["alpha"]):
             self.denied(handle, resource=target)
         self.denied(handle, action="write")
         self.denied("unknown")
@@ -118,14 +128,16 @@ class AuthorizationTests(unittest.TestCase):
         self.assertEqual(self.auth.close(self.owner, timed, "completed"), "expired")
 
     def test_outage_recovery_and_restart(self):
-        from unittest.mock import patch
-
         cancelled = self.approval()
         active = self.approval(request_key="other")
         self.auth.close(self.owner, cancelled, "cancelled")
         for service, method in [(self.tool, "verify"), (self.auth, "authorize")]:
             with patch.object(service, method, side_effect=ConnectionError):
                 self.denied(active)
+                event = self.auth.events[-1]
+                reason = "verifier_unavailable" if method == "verify" else "authority_unavailable"
+                self.assertEqual(event["reason"], reason)
+                self.assertEqual(event["decision"], "deny")
             self.denied(cancelled)
             self.read(active)
 
@@ -153,6 +165,7 @@ class AuthorizationTests(unittest.TestCase):
         second = self.approval(worker=self.b, recipient=self.b, request_key="second")
         self.denied(first, channel=2)
         self.denied(first, channel=2, worker=self.a)
+        self.assertEqual(self.auth.events[-1]["reason"], "malformed_request")
         with self.assertRaises(PermissionError):
             self.tool.invoke(None, dict(handle=first, action="metadata.read", resource="alpha"))
         self.assertFalse(self.lab.calls)
@@ -204,9 +217,6 @@ class AuthorizationTests(unittest.TestCase):
         self.assertEqual(self.cancellation_sequence(frozen=True), [1, 1, 1, 1])
 
     def test_cancellation_during_read_withholds_result(self):
-        from concurrent.futures import ThreadPoolExecutor
-        from threading import Event
-
         entered, resume = Event(), Event()
         handle = self.approval()
 
@@ -232,6 +242,17 @@ class AuthorizationTests(unittest.TestCase):
         self.assertEqual(release["request_id"], self.lab.calls[0][1])
         self.assertEqual(release["reason"], "cancelled")
 
+    def test_deadline_reached_during_read(self):
+        def slow_read(resource, request_id):
+            self.lab.now = 300
+            return self.lab.metadata(resource, request_id)
+
+        self.tool.provider = slow_read
+        with self.assertRaises(PermissionError):
+            self.read(self.approval())
+        self.assertEqual(len(self.lab.calls), 1)
+        self.assertEqual(self.auth.events[-1]["reason"], "expired")
+
     def test_recipient_is_reverified(self):
         def changed_binding(resource, request_id):
             self.channels[self.clients[1].channel] = self.b
@@ -242,3 +263,4 @@ class AuthorizationTests(unittest.TestCase):
             self.read(self.approval())
         self.assertEqual(len(self.lab.calls), 1)
         self.assertEqual(self.auth.events[-1]["decision"], "deny")
+        self.assertEqual(self.auth.events[-1]["reason"], "wrong_recipient")

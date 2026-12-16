@@ -33,6 +33,7 @@ def run_worker(control, channel):
         except EOFError:
             return
 
+
 class LocalWorker:
     """One private channel per spawned process, bound by the trusted parent."""
 

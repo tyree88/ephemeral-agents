@@ -41,15 +41,19 @@ class Assignment:
 
 
 class Authority:
+    """The host authenticates owners. Workers can only call the protected tool."""
+
     def __init__(self, permissions, clock):
         self.permissions = frozenset(permissions)
+        self.resources = {resource for _, _, resource in self.permissions}
         self.clock = clock
         self._lock = Lock()
         self._assignments = {}
         self._requests = {}
+        # shortcut: retain events and retry keys in memory, use durable storage before hosting.
         self.events = []
 
-    def _record(self, assignment, actor, phase, reason, request_id):
+    def _record(self, assignment, actor, phase, reason, request_id, target=None):
         # Only copy approved aliases. Raw messages and handles can contain secrets.
         request = assignment.request if assignment else None
         self.events.append({
@@ -59,22 +63,22 @@ class Authority:
             "principal": actor,
             "worker": request.worker if request else None,
             "operation": request.action if request else None,
-            "resource": request.resource if request else None,
+            "approved_resource": request.resource if request else None,
+            "requested_resource": target if target in self.resources else None,
             "phase": phase,
             "decision": "allow" if reason == "approved" else "deny",
             "reason": reason,
         })
 
-    def _check_owner(self, owner, request):
-        # This read-only tool returns its finding directly to the calling worker.
-        if (owner, request.worker, request.resource) not in self.permissions:
-            raise PermissionError("Approval denied")
-        if request.recipient != request.worker:
-            raise PermissionError("Approval denied")
+    def record_denial(self, phase, reason, request_id, actor=None, target=None):
+        self._record(None, actor, phase, reason, request_id, target)
 
     def approve(self, owner, **fields):
         request = Request(**fields)
-        self._check_owner(owner, request)
+        # This read-only tool returns its finding directly to the calling worker.
+        scope = (owner, request.worker, request.resource)
+        if scope not in self.permissions or request.recipient != request.worker:
+            raise PermissionError("Approval denied")
         key = (owner, request.request_key)
         with self._lock:
             if key in self._requests:
@@ -84,7 +88,9 @@ class Authority:
                 return handle
 
             handle = secrets.token_urlsafe()
-            assignment = Assignment(owner, request, secrets.token_hex(12), self.clock() + request.duration)
+            assignment = Assignment(
+                owner, request, secrets.token_hex(12), self.clock() + request.duration
+            )
             self._assignments[handle] = assignment
             self._record(assignment, owner, "approve", "approved", secrets.token_hex(12))
             self._requests[key] = handle
@@ -107,10 +113,10 @@ class Authority:
             assignment = self._assignments.get(handle)
             if not assignment:
                 reason = "unknown_assignment"
-            elif worker != assignment.request.worker:
-                reason = "wrong_worker"
             elif phase == "release" and worker != assignment.request.recipient:
                 reason = "wrong_recipient"
+            elif worker != assignment.request.worker:
+                reason = "wrong_worker"
             elif assignment.status(self.clock()) != "active":
                 reason = assignment.state
             elif action != assignment.request.action or resource != assignment.request.resource:
@@ -118,7 +124,7 @@ class Authority:
             else:
                 reason = "approved"
 
-            self._record(assignment, worker, phase, reason, request_id)
+            self._record(assignment, worker, phase, reason, request_id, resource)
             if reason != "approved":
                 raise PermissionError("Access denied")
 
@@ -130,19 +136,29 @@ class MetadataTool:
         self.provider = provider
 
     def invoke(self, channel, message):
-        if not isinstance(message, dict) or set(message) != {"handle", "action", "resource"}:
-            raise PermissionError("Access denied")
-        if not all(type(value) is str for value in message.values()):
+        request_id = secrets.token_hex(12)
+        if (
+            not isinstance(message, dict)
+            or set(message) != {"handle", "action", "resource"}
+            or not all(type(value) is str for value in message.values())
+        ):
+            self.authority.record_denial("invoke", "malformed_request", request_id)
             raise PermissionError("Access denied")
 
         handle, action, resource = message["handle"], message["action"], message["resource"]
-        request_id = secrets.token_hex(12)
 
         def check(phase):
             try:
                 worker = self.verify(channel)
-                self.authority.authorize(worker, handle, action, resource, request_id, phase)
             except OSError:
+                self.authority.record_denial(phase, "verifier_unavailable", request_id)
+                raise PermissionError("Access denied") from None
+            try:
+                self.authority.authorize(worker, handle, action, resource, request_id, phase)
+            except (ConnectionError, TimeoutError):
+                self.authority.record_denial(
+                    phase, "authority_unavailable", request_id, worker, resource
+                )
                 raise PermissionError("Access denied") from None
 
         check("invoke")
