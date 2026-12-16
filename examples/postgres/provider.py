@@ -3,7 +3,7 @@
 import re
 import subprocess
 
-from fixture import LOOKUP_ALIAS, sql
+from examples.postgres.fixture import LOOKUP_ALIAS, sql
 
 
 class Unavailable(Exception):

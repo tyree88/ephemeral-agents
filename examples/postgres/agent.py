@@ -58,11 +58,12 @@ def ask(question):
     return {"answered": bool(final.get("content"))}
 
 
-while True:
-    command = json.loads(input())
-    if isinstance(command, dict) and "probe" in command:
-        send(isolated(command["probe"]))
-    elif isinstance(command, dict) and "ask" in command:
-        send(ask(command["ask"]))
-    else:
-        send(command)
+if __name__ == "__main__":
+    while True:
+        command = json.loads(input())
+        if isinstance(command, dict) and "probe" in command:
+            send(isolated(command["probe"]))
+        elif isinstance(command, dict) and "ask" in command:
+            send(ask(command["ask"]))
+        else:
+            send(command)

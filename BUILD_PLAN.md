@@ -102,6 +102,24 @@ Use the [parent issue](https://github.com/tyree88/ephemeral-agents/issues/1) for
 
 **Checkpoint B.** Trace two independent reviews through retirement. Label deterministic replays separately from live inference. Record a real protocol exchange only when running B1.
 
+### M · Model-driven discovery and specialist delegation
+
+[Milestone 4](https://github.com/tyree88/ephemeral-agents/milestone/4) uses local Qwen with synthetic inventory. Keep inference opt-in and preserve the deterministic comparison. Each row follows the previous one. M1 follows PG7 and B8.
+
+| Issue | ID | Phase | Outcome |
+|---|---|---|---|
+| [#68](https://github.com/tyree88/ephemeral-agents/issues/68) | M1 | 1 | Connect one approved specialist to local Qwen |
+| [#69](https://github.com/tyree88/ephemeral-agents/issues/69) | M2 | 1 | Verify each model finding against the admitted lookup |
+| [#70](https://github.com/tyree88/ephemeral-agents/issues/70) | M3 | 1 | Exercise revocation and scope during model inference |
+| [#71](https://github.com/tyree88/ephemeral-agents/issues/71) | M4 | 1 | Establish a repeatable specialist evaluation baseline |
+| [#72](https://github.com/tyree88/ephemeral-agents/issues/72) | M5 | 2 | Let Qwen propose reviews from a list-only inventory |
+| [#73](https://github.com/tyree88/ephemeral-agents/issues/73) | M6 | 2 | Route model proposals through independent owner decisions |
+| [#74](https://github.com/tyree88/ephemeral-agents/issues/74) | M7 | 3 | Run live discovery and a live specialist in separate contexts |
+| [#75](https://github.com/tyree88/ephemeral-agents/issues/75) | M8 | 3 | Bound model retries and test failures across role handoffs |
+| [#76](https://github.com/tyree88/ephemeral-agents/issues/76) | M9 | 4 | Run two independently approved Qwen specialists concurrently |
+| [#77](https://github.com/tyree88/ephemeral-agents/issues/77) | M10 | 4 | Challenge the evaluation with deliberate regressions |
+| [#78](https://github.com/tyree88/ephemeral-agents/issues/78) | M11 | 4 | Publish the four-phase walkthrough and evidence |
+
 ### C · Optional WAG experiment
 
 | Issue | ID | Depends | Change | Pass condition |

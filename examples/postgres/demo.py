@@ -1,65 +1,14 @@
 """Trusted operator and a fixed loopback relay for the isolated agent."""
 
-import json
-import subprocess
 import sys
-import socket
-import time
-from contextlib import contextmanager
-from http.client import HTTPConnection
 
 from fixture import fixture
 from gateway import Gateway
+from examples.postgres.inference import completion, model
 
 
 def model_request(port, payload):
-    # Only this fixed endpoint is reachable via the relay.
-    body = {"messages": payload["messages"], "temperature": 0, "max_tokens": 128}
-    if "tools" in payload:
-        body["tools"] = payload["tools"]
-    client = HTTPConnection("127.0.0.1", port, timeout=30)
-    try:
-        client.request("POST", "/v1/chat/completions", json.dumps(body),
-                       {"Content-Type": "application/json"})
-        response = client.getresponse()
-        if response.status != 200:
-            raise RuntimeError(f"Local inference failed (HTTP {response.status})")
-        return json.load(response)["choices"][0]["message"]
-    finally:
-        client.close()
-
-
-@contextmanager
-def model(path):
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    command = ["llama-server", "-m", path, "--host", "127.0.0.1", "--port", str(port),
-               "--jinja", "--reasoning", "off", "-c", "2048", "--no-ui", "--log-disable"]
-    with subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
-        try:
-            for _ in range(120):
-                if process.poll() is not None:
-                    raise RuntimeError("Check the model file, llama-server version")
-                health = HTTPConnection("127.0.0.1", port, timeout=2)
-                try:
-                    health.request("GET", "/health")
-                    if health.getresponse().status == 200:
-                        break
-                except OSError:
-                    pass
-                finally:
-                    health.close()
-                time.sleep(0.5)
-            else:
-                raise TimeoutError("Local model did not start")
-            yield port
-        finally:
-            process.terminate()
-            try:
-                process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                process.kill()
+    return completion(port, payload)["choices"][0]["message"]
 
 
 def invoke_and_reply(gateway, worker, handle, arguments):

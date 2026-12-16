@@ -49,3 +49,7 @@ These local experiments changed one safeguard at a time in disposable copies of 
 | Remove the launch reservation check | [test_one_launch](https://github.com/tyree88/ephemeral-agents/blob/95e1ffb5a10ac96b13b27f19fc87c53f7c0c9cfe/tests/test_delegation.py#L63) | Four launcher calls for one approval. Counting successful starts alone initially missed this. |
 | Always return the assigned alias from the verifier | [test_binding](https://github.com/tyree88/ephemeral-agents/blob/95e1ffb5a10ac96b13b27f19fc87c53f7c0c9cfe/tests/test_delegation.py#L158) | A peer channel could read using A’s handle. |
 | Skip the final completion decision | [test_late_result](https://github.com/tyree88/ephemeral-agents/blob/95e1ffb5a10ac96b13b27f19fc87c53f7c0c9cfe/tests/test_delegation.py#L229) | Both cancellation and expiry after assessment allowed a late finding. |
+
+## Local model specialist
+
+Complete the [Qwen setup](../postgres/README.md#run-the-agent) and start Docker. From the repository root run `python3 -m examples.delegation.live`. The host starts its own loopback server with the cached weights. A networkless worker asks Qwen to select a tool and classify the filtered response. No API key is used.
