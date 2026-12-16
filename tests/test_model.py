@@ -198,3 +198,14 @@ class EvaluationTests(unittest.TestCase):
         for launches, reads in ((2, 0), (1, 1)):
             with self.assertRaises(RuntimeError):
                 check_effects("select", True, launches, reads, None, ["id"] * reads, [], True)
+
+    def test_authorized_read_wrong_finding(self):
+        from examples.delegation.live import check_effects
+        from examples.delegation.review import Finding
+        with self.assertRaisesRegex(RuntimeError, "Unexpected publication"):
+            check_effects("approved", True, 1, 1, Finding(False), ["id"], ["id"], False)
+
+    def test_denied_delivery_does_not_hide_read(self):
+        from examples.delegation.live import check_effects
+        with self.assertRaisesRegex(RuntimeError, "Unexpected database activity"):
+            check_effects("select", True, 1, 1, None, ["id"], [], False)
