@@ -37,8 +37,21 @@ class LabAuthority(Authority):
         return super().authorize(*args, **kwargs)
 
 
+# Each guided fixture fixes both the assignment scope and the independent answer check.
+FIXTURES = {
+    "release": {"a": ("build", "passed", lambda status: status == "passed"),
+                "b": ("backup", 32, lambda hours: hours <= 24)},
+    "order": {"a": ("stock", 2, lambda units: units >= 3),
+              "b": ("pickup", 1, lambda slots: slots > 0)},
+}
+
+
 class Host:
-    def __init__(self, listener, cleanup, postgres=False):
+    def __init__(self, listener, cleanup, postgres=False, example="storage"):
+        if example != "storage" and postgres:
+            raise ValueError("Synthetic example only")
+        self.tasks = {} if example == "storage" else FIXTURES[example]
+        self.field = "status" if self.tasks else "region"
         self.listener = listener
         self.cleanup = cleanup
         self.port = None
@@ -53,9 +66,11 @@ class Host:
         self.interrupt = None
         self.permissions = {("owner", alias, resource) for alias in ("a", "b", "c")
                             for resource in ("alpha", "beta")}
+        if self.tasks:
+            self.permissions = {("owner", alias, task[0]) for alias, task in self.tasks.items()}
         self.clock = lambda: time.monotonic() if self.frozen is None else self.frozen
         self.authority = LabAuthority(self.permissions, self.clock)
-        self.tool = MetadataTool(self.authority, self.verify, self.lookup)
+        self.tool = MetadataTool(self.authority, self.verify, self.lookup, field=self.field)
 
     def bind(self, alias, pid):
         channel, _ = self.listener.accept()
@@ -77,15 +92,20 @@ class Host:
 
     def lookup(self, resource, request_id):
         self.reads.append(request_id)
-        result = (self.storage.lookup(self.authority.events[-1]["principal"], resource, request_id) if self.storage
-                  else {"region": {"alpha": "east", "beta": "west"}[resource]})
+        alias = self.authority.events[-1]["principal"]
+        if self.tasks:
+            result = {"status": self.tasks[alias][1]}
+        elif self.storage:
+            result = self.storage.lookup(alias, resource, request_id)
+        else:
+            result = {"region": {"alpha": "east", "beta": "west"}[resource]}
         # This local scenario commits cancellation after I/O and before release.
         if self.interrupt:
             self.authority.close("owner", self.interrupt, "cancelled")
         return result
 
     def approve(self, alias, resource, key, duration=300):
-        if self.verify(self.channels[alias]) != alias or resource not in ("alpha", "beta"):
+        if self.verify(self.channels[alias]) != alias or ("owner", alias, resource) not in self.permissions:
             raise PermissionError
         handle = self.authority.approve("owner", worker=alias, action="metadata.read",
                                         resource=resource, recipient=alias, duration=duration,
@@ -141,9 +161,9 @@ class Host:
         # A transport failure must not erase a confirmed provider read.
         try:
             channel.sendall(json.dumps(result).encode() + b"\n")
-            if "region" in result:
+            if self.field in result:
                 effects["released"] = True
-                expected = result["region"] == "east"
+                expected = self.tasks[alias][2](result["status"]) if self.tasks else result["region"] == "east"
                 if self.port:
                     failure = live.assess(session, channel, self.receive, result["region"])
                     if failure:
@@ -174,7 +194,7 @@ class Host:
         if op == "restart":
             self.evidence.clear()
             self.authority = LabAuthority(self.permissions, self.clock)
-            self.tool = MetadataTool(self.authority, self.verify, self.lookup)
+            self.tool = MetadataTool(self.authority, self.verify, self.lookup, field=self.field)
             return {}
         if op == "counts" and self.storage:
             return self.storage.counts()
@@ -199,7 +219,7 @@ def main(path):
             if error:
                 print(json.dumps({"inference": error}), flush=True)
                 return
-        host = Host(listener, cleanup, "--postgres" in sys.argv)
+        host = Host(listener, cleanup, "--postgres" in sys.argv, sys.argv[2])
         host.port = port
         if "--north" in sys.argv:
             host.storage.lab.admin("UPDATE records SET region='north' WHERE resource='alpha'")

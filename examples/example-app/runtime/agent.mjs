@@ -12,6 +12,22 @@ export function registerRegionTool(lookup) {
   })
 }
 
+const checks = {
+  build: status => z.enum(['passed', 'failed']).parse(status) === 'passed',
+  backup: hours => z.number().nonnegative().parse(hours) <= 24,
+  stock: units => z.int().nonnegative().parse(units) >= 3,
+  pickup: slots => z.int().nonnegative().parse(slots) > 0,
+}
+
+export async function checkStatus(lookup, selection) {
+  const schema = z.strictObject({ resource: z.enum(Object.keys(checks)) })
+  const statusTool = tool({ description: 'Read one operational status.', inputSchema: schema, execute: lookup })
+  const input = schema.parse(selection)
+  const reply = await statusTool.execute(input, { toolCallId: crypto.randomUUID(), messages: [] })
+  if (reply.denied === true) return { denied: true }
+  return { finding: checks[input.resource](reply.status) }
+}
+
 export function discover(inventory) {
   return inventory.filter(row => row.status === 'unknown').map(row => row.resource)
 }

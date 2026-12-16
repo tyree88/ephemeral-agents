@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Background, Handle, Position, ReactFlow, ReactFlowProvider, useReactFlow } from '@xyflow/react'
+import { role } from '../runtime/examples.mjs'
 import { Database, ShieldCheck, ZoomIn, ZoomOut, Scan } from 'lucide-react'
 
 export function Agent({ id }) {
@@ -30,7 +31,7 @@ function MapNode({ data }) {
 const nodeTypes = { role: MapNode }
 const fit = { padding: '22px', maxZoom: 1.18 }
 
-function Canvas({ event, choose, narrow }) {
+function Canvas({ example, event, choose, narrow }) {
   const workers = event?.workers || {}
   const { fitView, zoomIn, zoomOut } = useReactFlow()
   const gap = narrow ? 110 : 151
@@ -38,14 +39,14 @@ function Canvas({ event, choose, narrow }) {
     id, type: 'role', width: 198, height: id === 'db' ? 66 : 76, position: { x, y }, data: { id, title, subtitle, muted, choose },
   })
   const nodes = [
-    node('lead', 'Discovery', event?.proposed ? 'Proposed alpha' : 'Inventory check', 0, 0),
+    node('lead', 'Discovery', event?.proposed ? 'Checks proposed' : 'Inventory check', 0, 0),
     ...['a', 'b'].map((id, i) => {
       const w = workers[id]
       const label = w ? (w.execution === 'Running' ? w.permission : w.execution) : 'Not started'
-      return node(id, 'Agent ' + id.toUpperCase(), label, i ? gap : -gap, 139, !w)
+      return node(id, role(example, id), label, i ? gap : -gap, 139, !w)
     }),
     node('tool', 'Protected tool', 'metadata.read', 0, 282),
-    node('db', event?.provider === 'PostgreSQL' ? 'PostgreSQL' : 'Storage', 'alpha', 0, 403),
+    node('db', event?.provider === 'PostgreSQL' ? 'PostgreSQL' : example.source, example.target, 0, 403),
   ]
   const edges = ['lead:a', 'lead:b', 'a:tool', 'b:tool', 'tool:db'].map(id => {
     const [source, target] = id.split(':')

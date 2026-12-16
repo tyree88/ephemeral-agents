@@ -8,10 +8,10 @@ import { startWorker } from './supervisor.mjs'
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 const hostScript = fileURLToPath(new URL('./host.py', import.meta.url))
 
-export async function openHost({ postgres = false, live = false, north = false } = {}) {
+export async function openHost({ example = 'storage', postgres = false, live = false, north = false } = {}) {
   const dir = await mkdtemp('/tmp/play-')
   const path = dir + '/tool'
-  const args = ['-u', hostScript, path]
+  const args = ['-u', hostScript, path, example]
   if (postgres) args.push('--postgres')
   if (live) args.push('--live')
   if (north) args.push('--north')
@@ -80,10 +80,11 @@ export async function openHost({ postgres = false, live = false, north = false }
       if (effects.inference || effects.disconnected) return effects
       if (!effects.released) return { ...effects, denied: true }
       const claim = answer.value
-      if (typeof claim?.matchesEast !== 'boolean' || Object.keys(claim).length !== 1) {
+      const field = example === 'storage' ? 'matchesEast' : 'finding'
+      if (typeof claim?.[field] !== 'boolean' || Object.keys(claim).length !== 1) {
         return { ...effects, inference: 'invalid_reply' }
       }
-      return { ...effects, matchesEast: claim.matchesEast }
+      return { ...effects, [field]: claim[field] }
     },
     async stop(alias) {
       const [code] = await workers.get(alias).stop()

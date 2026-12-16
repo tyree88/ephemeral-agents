@@ -1,7 +1,7 @@
 import { createConnection, isIP } from 'node:net'
 import { once } from 'node:events'
 import { createInterface } from 'node:readline'
-import { registerRegionTool, turn } from './agent.mjs'
+import { checkStatus, registerRegionTool, turn } from './agent.mjs'
 
 // Confirm the internal fixture has no direct PostgreSQL route from this worker.
 if (process.argv[3]) {
@@ -31,6 +31,9 @@ process.once('disconnect', () => channel.destroy())
 channel.once('close', () => process.exit(0))
 process.on('message', async input => {
   try {
+    if (!input.live && !['alpha', 'beta'].includes(input.resource)) {
+      return process.send(await checkStatus(exchange, input))
+    }
     const selection = input.live ? await exchange({ select: input.resource }) : input
     if (selection.inconclusive) return process.send(selection)
     const assess = input.live ? region => exchange({ compare: region }) : undefined

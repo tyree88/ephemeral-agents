@@ -1,3 +1,4 @@
+import { examples } from './examples.mjs'
 import { discover } from './agent.mjs'
 import { openHost } from './bridge.mjs'
 
@@ -30,7 +31,7 @@ export class Investigation {
   emit(kind, alias, details = {}) {
     // Each snapshot is assembled from public fields. Never spread a host response here.
     const event = structuredClone({
-      run: this.id, seq: this.events.length + 1, at: Date.now(), kind, alias,
+      run: this.id, example: this.example, seq: this.events.length + 1, at: Date.now(), kind, alias,
       phase: this.phase, proposed: this.proposed, workers: this.workers, provider: this.provider, mode: this.mode,
       request: details.request, reason: details.reason,
     })
@@ -43,7 +44,9 @@ export class Investigation {
     return this.pending
   }
 
-  async prepare(provider = 'Synthetic', live = false, north = false) {
+  async prepare(provider = 'Synthetic', live = false, north = false, example = 'storage') {
+    this.example = example
+    this.tasks = examples[example]
     this.provider = provider
     if (live) {
       this.mode = 'Qwen'
@@ -57,8 +60,8 @@ export class Investigation {
         return
       }
     } else {
-      const [resource] = discover([{ resource: 'alpha', status: 'unknown' }])
-      if (resource !== 'alpha') throw new Error('No proposal')
+      const inventory = ['a', 'b'].map(id => ({ resource: this.tasks[id].resource, status: 'unknown' }))
+      if (discover(inventory).length !== 2) throw new Error('No proposal')
     }
     if (this.ending) return
     this.proposed = true
@@ -81,7 +84,7 @@ export class Investigation {
     const worker = this.workers[alias]
     worker.version++
     const key = this.key(alias)
-    const result = await this.host.command('approve', { alias, key, resource: 'alpha' })
+    const result = await this.host.command('approve', { alias, key, resource: this.tasks[alias].resource })
     if (!result.approved) throw new Error('Approval failed')
     worker.permission = 'Active'
     worker.deadline = result.deadline
@@ -103,7 +106,7 @@ export class Investigation {
 
   async read(alias, checkpoint) {
     const worker = this.workers[alias]
-    const result = await this.host.read(alias, this.key(alias), 'alpha', checkpoint)
+    const result = await this.host.read(alias, this.key(alias), this.tasks[alias].resource, checkpoint)
     this.claims.delete(alias)
     if (this.mode === 'Qwen') {
       if (result.request) this.emit('selected', alias, { request: result.request })
@@ -125,8 +128,8 @@ export class Investigation {
       this.emit('disconnected', alias, { request: result.request })
       throw new Error('Worker disconnected')
     }
-    if (!result.released && result.reads) this.emit('blockedRelease', alias, result)
     if (result.reason === 'cancelled' && result.reads) this.terminal(alias, result.reason)
+    if (!result.released && result.reads) this.emit('blockedRelease', alias, result)
     if (result.reason === 'expired') this.terminal(alias, result.reason)
     if (['authority_unavailable', 'verifier_unavailable'].includes(result.reason)) {
       worker.permission = 'Unconfirmed'
@@ -137,9 +140,10 @@ export class Investigation {
     if (result.released) {
       worker.releases++
       this.emit('released', alias, result)
-      if (result.inference || typeof result.matchesEast !== 'boolean') return this.inconclusive(alias, result)
+      const claim = this.example === 'storage' ? result.matchesEast : result.finding
+      if (result.inference || typeof claim !== 'boolean') return this.inconclusive(alias, result)
       if (this.mode === 'Qwen') this.emit('assessed', alias, { request: result.request })
-      this.claims.set(alias, { claim: result.matchesEast, request: result.request })
+      this.claims.set(alias, { claim, request: result.request })
     } else if (result.reason !== 'cancelled') {
       throw new Error('Unexpected denial')
     }
@@ -228,7 +232,7 @@ export class Investigation {
           break
         case 'approve':
           this.emit('approved')
-          this.host ??= await openHost({ postgres: this.provider === 'PostgreSQL' })
+          this.host ??= await openHost({ example: this.example, postgres: this.provider === 'PostgreSQL' })
           this.claims = new Map()
           for (const alias of ['a', 'b']) await this.launch(alias)
           this.phase = 'ready'

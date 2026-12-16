@@ -22,7 +22,9 @@ From `examples/example-app`, run `npm ci` and `npm run dev` with Node 26 and Pyt
 
 ![A local owner approves two independent Node workers. The Python host verifies the peer and the tool checks each read before release. The live map receives redacted observations.](docs/playground.svg)
 
-The diagram shows the Docker PostgreSQL option. Guided mode starts with synthetic in-memory storage and real worker processes. Choose **Live Qwen** to have a local model propose the investigation, select the tool and assess released evidence. [Walkthrough, developer checks and limits](examples/example-app/README.md).
+Use **Example** to switch between storage region review, release readiness and order fulfillment. Try revoking the stock agent while the pickup agent continues. The two new examples use guided workers and in-memory data.
+
+The diagram shows the Docker PostgreSQL option for storage review. Guided mode starts with synthetic in-memory storage and real worker processes. Choose **Live Qwen** to have a local model propose the investigation, select the tool and assess released evidence. [Walkthrough, developer checks and limits](examples/example-app/README.md).
 
 ## Bring your own agent
 

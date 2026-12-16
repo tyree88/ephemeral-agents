@@ -38,3 +38,15 @@ test('one application worker continues after denial through a local test endpoin
   assert.deepEqual(requests, [selection, selection])
   assert.deepEqual(await worker.stop(), [0, null])
 })
+
+test('status checks respond to changed data on either side of each threshold', async () => {
+  const { checkStatus } = await import('../runtime/agent.mjs')
+  for (const [resource, yes, no] of [
+    ['build', 'passed', 'failed'], ['backup', 24, 25], ['stock', 3, 2], ['pickup', 1, 0],
+  ]) {
+    const check = status => checkStatus(async () => ({ status }), { resource })
+    assert.deepEqual(await check(yes), { finding: true })
+    assert.deepEqual(await check(no), { finding: false })
+    await assert.rejects(check(null))
+  }
+})

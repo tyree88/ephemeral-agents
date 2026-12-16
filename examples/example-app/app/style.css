@@ -138,3 +138,5 @@ dd { margin:0; font-weight:600; text-align:right }
   .actions { margin-top:13px }
   .log { min-height:0 }
 }
+.source + .source { margin-top:10px }
+.guide .outcome { font-weight:650; color:var(--ink); border-left:3px solid var(--violet); padding-left:10px }

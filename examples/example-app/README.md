@@ -18,7 +18,7 @@ No weights, cloud service, database or A2A installation is required for these co
 
 1. In [agent.mjs](runtime/agent.mjs), register a lookup with the Vercel AI SDK tool helper and a strict Zod resource schema. The same deterministic turn accepts either a test lookup or a socket adapter. Discovery sees only inventory labels.
 2. The Node [supervisor](runtime/supervisor.mjs) forks [worker.mjs](runtime/worker.mjs) with empty environment and a private socket address. It owns shutdown, and discards a failed turn's connection. Only the trusted control plane can approve work.
-3. The [bridge](runtime/bridge.mjs) separately starts [host.py](runtime/host.py). Its private control pipe carries registrations and owner commands. The worker's socket accepts only a resource. The host checks the connecting PID and UID against the supervised process, reserves that connection and alias, and retains the handle. The worker gets a filtered region or denial.
+3. The [bridge](runtime/bridge.mjs) separately starts [host.py](runtime/host.py). Its private control pipe carries registrations and owner commands. The worker's socket accepts only a resource. The host checks the connecting PID and UID against the supervised process, reserves that connection and alias, and retains the handle. The worker gets one filtered field (region or status) or a denial.
 4. The host checks the finding against the released evidence and commits completion before publication. A process can serve multiple assignments. Only the supervisor decides when to retire it.
 
 The local demo trusts the OS, operator, supervisor, example code and installed dependencies. Use one PID namespace. Linux uses SO_PEERCRED and macOS uses LOCAL_PEERPID and LOCAL_PEERCRED. No passing sockets between workers. A socket proves the connecting peer, not code integrity. This is not a sandbox for hostile same-user programs. The [contract](../../docs/bring-your-own-agent.md) explains the boundaries.
@@ -26,6 +26,16 @@ The local demo trusts the OS, operator, supervisor, example code and installed d
 ## Explore the browser
 
 Run `npm run dev` and open [the Playground](http://127.0.0.1:3100). Choose **In memory** first. Start the investigation and approve both agents. Select either worker to inspect its identity, assignment and release count. Expand an event to see sanitized JSON.
+
+Choose an **Example** before starting. Once the workers exit, **Next example** controls the next run. The map and history still show the completed run until you start another.
+
+| Guided example | Agent A | Agent B | Try this |
+| --- | --- | --- | --- |
+| Storage region review | Check whether alpha is in the east | Check the same location independently | Revoke A and compare read counts |
+| Release readiness | Check whether the build passed | Check whether the last backup is at most 24 hours old | Publish both. A stale backup holds the release even with a passing build |
+| Order fulfillment | Check for at least 3 units | Check for an open pickup slot today | Revoke during lookup. A pickup slot alone cannot confirm shipment |
+
+These are read-only exercises with synthetic data. Guided workers run deterministic checks. Only storage supports PostgreSQL and Live Qwen. For the other examples, the [host](runtime/host.py) gives each worker a different resource, fixes which field can leave the tool and independently checks the [worker’s answer](runtime/agent.mjs). A negative finding counts as a result. A withheld finding leaves the review incomplete.
 
 1. Run both checks. Each worker has one read.
 2. Revoke A before publishing. Its pending finding stays private, but its earlier read still counts.

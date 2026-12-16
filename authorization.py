@@ -130,7 +130,11 @@ class Authority:
 
 
 class MetadataTool:
-    def __init__(self, authority, verify, provider):
+    def __init__(self, authority, verify, provider, *, field="region"):
+        # The host fixes the one releasable field when wiring the provider.
+        if field not in ("region", "status"):
+            raise ValueError("Unsupported metadata field")
+        self.field = field
         self.authority = authority
         self.verify = verify
         self.provider = provider
@@ -165,4 +169,4 @@ class MetadataTool:
         # Never hold the authority lock across I/O. Cancellation may win before release.
         metadata = self.provider(resource, request_id)
         check("release")
-        return {"region": metadata["region"]}
+        return {self.field: metadata[self.field]}

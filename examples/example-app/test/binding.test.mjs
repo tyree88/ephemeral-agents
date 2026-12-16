@@ -39,3 +39,18 @@ test('retirement reserves the alias and replacement needs fresh approval', async
   assert.ok((await host.command('approve', { ...review, alias: 'c', key: 'fresh' })).approved)
   assert.equal((await host.read('c', 'fresh', 'alpha')).reads, 1)
 })
+
+test('each specialist has its own scope and the host checks the finding', async t => {
+  const host = await openHost({ example: 'release' })
+  t.after(() => host.close())
+  await host.start('b')
+  const approval = resource => host.command('approve', { alias: 'b', key: 'review', resource })
+  for (const other of ['build', 'stock', 'alpha']) assert.ok((await approval(other)).rejected)
+  assert.ok((await approval('backup')).approved)
+  assert.equal((await host.read('b', 'review', 'build')).reads, 0)
+  const result = await host.read('b', 'review', 'backup')
+  assert.equal(result.finding, false)
+  assert.ok((await host.command('publish', {
+    alias: 'b', key: 'review', request: result.request, claim: true,
+  })).rejected)
+})

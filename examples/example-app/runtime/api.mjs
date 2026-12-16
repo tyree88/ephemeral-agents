@@ -1,4 +1,5 @@
 import { createUIMessageStream, pipeUIMessageStreamToResponse } from 'ai'
+import { examples } from './examples.mjs'
 import { Investigation } from './run.mjs'
 
 function stream(run, response) {
@@ -68,11 +69,14 @@ export function playground(origin, createRun = () => new Investigation()) {
     if (input?.run !== (run?.id ?? null)) return reply(409)
     if (req.url === '/play/start') {
       if (run && run.phase !== 'finished') return reply(409)
+      const example = input.example === undefined ? 'storage' : input.example
+      if (typeof example !== 'string' || !Object.hasOwn(examples, example) ||
+          (example !== 'storage' && input.provider !== 'Synthetic')) return reply(400)
       const fresh = createRun()
       sessions.set(sid, fresh)
       const live = input.provider === 'Qwen' || input.provider === 'QwenChanged'
       await fresh.begin(input.provider === 'PostgreSQL' ? 'PostgreSQL' : 'Synthetic',
-        live, input.provider === 'QwenChanged')
+        live, input.provider === 'QwenChanged', example)
       return reply(200, { run: fresh.id })
     }
     if (req.url !== '/play/action' || !run) return reply(403)
