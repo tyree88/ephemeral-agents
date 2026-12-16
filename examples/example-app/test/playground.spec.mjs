@@ -2,6 +2,11 @@ import { test, expect } from '@playwright/test'
 
 async function click(page, name) {
   await page.getByRole('button', { name, exact: true }).click()
+  if (['Stop workers', 'End run', 'Deny request'].includes(name)) {
+    // Both exit events can arrive before the host removes the Docker network.
+    await expect(page.getByRole('button', { name: 'New investigation' })).toBeEnabled({ timeout: 15000 })
+    await expect(page.locator('.log')).not.toContainText('Fixture cleanup unconfirmed')
+  }
 }
 
 async function visibleMap(page) {

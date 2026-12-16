@@ -52,3 +52,38 @@ PLAY_DB=1 npm run browser
 ```
 
 The last command starts the production build locally on ports 3111–3114 with separate test listeners for expiry, authority failure and an unconfirmed shutdown. Run `npm run browser` without PLAY_DB for the in-memory cases only. No fault commands are accepted from the browser. Use `npm start` after a build to serve the application on port 3100.
+
+## Live Qwen
+
+Use the [pinned Qwen3 0.6B instructions](../postgres/README.md#run-the-agent) from the repository root. Install llama-server and verify the model checksum. The Playground checks the file at `.scratch/qwen.gguf` or the absolute path in `EA_MODEL`. It starts its own loopback model server. There is no hosted inference or automatic download.
+
+Select **Live Qwen**, then **Original row** or **Changed row**. The live run requires Docker. The changed fixture moves alpha from east to north. The list-only planner proposes a review. The example requests two workers for comparison. Each specialist asks Qwen to select a tool and assess an admitted result. Python checks the answer against the same lookup before publication. Missing weights, malformed calls or timeouts make the run inconclusive. End the run to switch modes.
+
+From the example directory, run the headless evaluation and the combined browser suite after building.
+
+```sh
+npm run live
+PLAY_DB=1 PLAY_LIVE=1 npm run browser
+```
+
+### What to look for
+
+![Guided comparison after A loses permission while B completes](../../docs/playground-comparison.png)
+
+The browser shows the last confirmed state. Expand events to correlate the random request ID with the tool decision, read, release and publication. A revoked assignment stays revoked when the same worker receives a new one.
+
+| Observation in each live comparison | SQL reads added | Result |
+| --- | ---: | --- |
+| A reads | 1 | Region released, finding later withheld |
+| B reads | 1 | Region released |
+| A retries after revocation | 0 | Denied |
+| B retries | 1 | Finding published |
+| A receives fresh approval and retries | 1 | Finding published |
+
+Both test rows produced five model tool selections, four assessments and two published findings per run on the local test machine. Both findings matched east on the original row and neither did on the changed row. These are bounded classification checks. They do not measure general investigation quality. Unlike the earlier [concurrency evaluation](../delegation/EVALUATION.md), both workers share one database. They have separate socket bindings. The supervisor serializes tool decisions.
+
+### What stays local
+
+The Next.js application, host and worker processes run on one machine. The example was exercised on macOS with Node 26, Python 3.12, Chrome and Docker Desktop. Native Linux peer credential handling is included. On hosts that can reach the internal database IP directly the worker exits during its connectivity check. Keep this example local. The socket and browser session do not establish remote workload or human identity.
+
+The run owns only its child processes and disposable database. Use **Stop workers** or **End run** when available. Look for the two exit events and a running count of zero. The server removes the fixture containers and their network when the host closes. Stop the local server with Ctrl+C. An abrupt machine or supervisor failure can leave Docker resources behind.

@@ -30,7 +30,7 @@ const labels = {
   blockedRelease: 'Region withheld from worker', granted: 'Read access granted', allowed: 'Tool permitted read', denied: 'Tool denied read',
   lookup: 'Provider read recorded', released: 'Region released to worker', revoked: 'Access revoked',
   published: 'Finding delivered', withheld: 'Finding withheld', exited: 'Worker exited',
-  exitFailed: 'Shutdown unconfirmed', failure: 'Run interrupted',
+  cleanupFailed: 'Fixture cleanup unconfirmed', exitFailed: 'Shutdown unconfirmed', failure: 'Run interrupted',
 }
 const modelErrors = {
   missing_weights: 'The local Qwen file is missing. Follow the model setup in the example README.',
@@ -91,7 +91,7 @@ export default function Home() {
   const upcoming = primary[0] === 'start'
   const live = upcoming ? provider.startsWith('Qwen') : latest?.mode === 'Qwen'
   const issue = events.find(e => e.kind === 'inconclusive')
-  const unresolved = phase === 'finished' && Object.values(latest?.workers || {}).some(w => w.execution === 'Unknown')
+  const unresolved = phase === 'finished' && events.some(e => ['exitFailed', 'cleanupFailed'].includes(e.kind))
   const workers = Object.entries(latest?.workers || {})
   const log = events.filter(e => e.kind !== 'checkpoint')
   const counts = [
@@ -122,7 +122,7 @@ export default function Home() {
         </section>
         <aside>
           <section className="guide">
-            <div aria-live="polite"><h2>{unresolved ? 'Shutdown unconfirmed' : title}</h2><p>{unresolved ? 'At least one worker did not confirm a clean exit. Review the event history.' : text}</p></div>
+            <div aria-live="polite"><h2>{unresolved ? 'Shutdown unconfirmed' : title}</h2><p>{unresolved ? 'The host could not confirm a clean shutdown. Review the event history.' : text}</p></div>
             {phase === 'inconclusive' && <p role="status">{modelErrors[issue?.reason]}</p>}
             {workers.map(([id, w]) => <button className="worker" onClick={() => choose(id)} key={id}>
               <Agent id={id}/><strong>Agent {id.toUpperCase()}</strong>

@@ -198,7 +198,11 @@ export class Investigation {
         this.emit('exitFailed', alias)
       }
     }
-    await this.host?.close()
+    try {
+      await this.host?.close()
+    } catch {
+      this.emit('cleanupFailed')
+    }
     this.phase = 'finished'
   }
 

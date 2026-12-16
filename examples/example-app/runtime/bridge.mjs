@@ -16,7 +16,8 @@ export async function openHost({ postgres = false, live = false, north = false }
   if (live) args.push('--live')
   if (north) args.push('--north')
   const host = spawn('python3', args, {
-    env: { ...process.env, PYTHONPATH: root }, stdio: ['pipe', 'pipe', 'inherit'],
+    // Let the host unwind Docker resources on pipe EOF even on group shutdown.
+    detached: true, env: { ...process.env, PYTHONPATH: root }, stdio: ['pipe', 'pipe', 'inherit'],
   })
   const exited = once(host, 'exit')
   const lines = createInterface({ input: host.stdout })[Symbol.asyncIterator]()
@@ -39,8 +40,9 @@ export async function openHost({ postgres = false, live = false, north = false }
   async function close() {
     host.stdin.end()
     await Promise.all([...workers.values()].map(worker => worker.stop()))
-    await exited
+    const [code] = await exited
     await rm(dir, { recursive: true, force: true })
+    if (code !== 0) throw new Error('Host cleanup unconfirmed')
   }
   let setup
   try {
