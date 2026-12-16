@@ -110,3 +110,10 @@ class DatabaseTests(unittest.TestCase):
             docker("stop", lab.db)
             with self.assertRaisesRegex(Unavailable, "^Lookup unavailable$"):
                 lookup()
+
+
+if __name__ == "__main__":
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(DatabaseTests)
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    if not result.testsRun or result.skipped or not result.wasSuccessful():
+        raise SystemExit(1)
