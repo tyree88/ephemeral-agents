@@ -12,3 +12,10 @@ class Scenario:
 
     def clock(self):
         return self.now
+
+    def metadata(self, resource, request_id):
+        self.calls.append((resource, request_id))
+        return {
+            "region": {"alpha": "east", "beta": "west"}[resource],
+            "private": "synthetic-private-field",
+        }
