@@ -31,6 +31,12 @@ class Assignment:
     owner: str
     request: Request
     deadline: float
+    state: str = "active"
+
+    def status(self, now):
+        if self.state == "active" and now >= self.deadline:
+            self.state = "expired"
+        return self.state
 
 
 class Authority:
@@ -64,10 +70,21 @@ class Authority:
             self._requests[key] = handle
             return handle
 
+    def close(self, owner, handle, outcome):
+        if outcome not in ("cancelled", "completed"):
+            raise ValueError("Invalid outcome")
+        with self._lock:
+            assignment = self._assignments.get(handle)
+            if not assignment or assignment.owner != owner:
+                raise PermissionError("Closure denied")
+            if assignment.status(self.clock()) == "active":
+                assignment.state = outcome
+            return assignment.state
+
     def authorize(self, worker, handle, action, resource):
         with self._lock:
             assignment = self._assignments.get(handle)
-            if assignment and self.clock() < assignment.deadline:
+            if assignment and assignment.status(self.clock()) == "active":
                 request = assignment.request
                 if (worker, action, resource) == (request.worker, request.action, request.resource):
                     return
@@ -81,11 +98,15 @@ class MetadataTool:
         self.provider = provider
 
     def invoke(self, channel, message):
-        if set(message) != {"handle", "action", "resource"} or not all(
+        if not isinstance(message, dict) or set(message) != {"handle", "action", "resource"} or not all(
             type(value) is str for value in message.values()
         ):
             raise PermissionError("Access denied")
-        worker = self.verify(channel)
-        self.authority.authorize(worker, **message)
+        try:
+            worker = self.verify(channel)
+            self.authority.authorize(worker, **message)
+        except OSError:
+            # An unavailable verifier or authority cannot grant access.
+            raise PermissionError("Access denied") from None
         metadata = self.provider(message["resource"], secrets.token_hex(12))
         return {"region": metadata["region"]}

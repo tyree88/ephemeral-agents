@@ -94,3 +94,33 @@ class AuthorizationTests(unittest.TestCase):
         self.denied("unknown")
         beta = self.approval(resource="beta", request_key="other")
         self.assertEqual(self.read(beta, resource="beta"), {"region": "west"})
+
+    def test_completion_and_expiry_are_terminal(self):
+        handle = self.approval()
+        self.assertEqual(self.auth.close(self.owner, handle, "completed"), "completed")
+        self.assertEqual(self.auth.close(self.owner, handle, "cancelled"), "completed")
+        self.denied(self.approval())
+
+        timed = self.approval(request_key="timed")
+        self.lab.now = 299
+        self.read(timed)
+        self.assertEqual(timed, self.approval(request_key="timed"))
+        self.lab.now = 300
+        self.denied(timed)
+        self.assertEqual(self.auth.close(self.owner, timed, "completed"), "expired")
+
+    def test_outage_recovery_and_restart(self):
+        from unittest.mock import patch
+
+        cancelled = self.approval()
+        active = self.approval(request_key="other")
+        self.auth.close(self.owner, cancelled, "cancelled")
+        for service, method in [(self.tool, "verify"), (self.auth, "authorize")]:
+            with patch.object(service, method, side_effect=ConnectionError):
+                self.denied(active)
+            self.denied(cancelled)
+            self.read(active)
+
+        self.tool.authority = Authority(self.permissions, self.lab.clock)
+        self.denied(active)
+        self.denied(cancelled)
