@@ -28,15 +28,15 @@ Use the [existing public operations](../authorization.py) on the trusted host. T
 3. **Invoke the tool.** The adapter supplies the handle and fixed action alongside the requested resource to `MetadataTool.invoke(channel, message)`. Only the tool calls the provider. In the PostgreSQL integration, the tool side alone holds the database reader credentials and route. The tool rechecks the channel and assignment before returning the filtered region. A later reviewer publication needs its own check.
 4. **End access.** The authenticated owner uses `Authority.close` with the handle and either `cancelled` or `completed`. Expiry uses the original deadline. The application may continue running. A fresh assignment needs a new approval key. The [commissioning example](../examples/delegation/README.md) separately manages a fresh specialist per review.
 
-## Independent process proof planned for #82
+## Independent process proof in the Playground
 
-Use a private Unix domain stream socket on one Linux host in one PID namespace. The application supervisor supplies the expected live execution to the host over a trusted registration path. Match kernel peer credentials (`SO_PEERCRED`, UID and PID) on the accepted socket to that registration while the supervisor tracks the original process lifetime. Pin a fresh alias to that connection. Check liveness at invocation and release. Retire the binding on exit or disconnect. Require fresh registration and approval on replacement, even with a reused PID.
+The [Playground host](../examples/example-app/runtime/host.py) uses a private Unix domain stream socket on macOS or Linux in one PID namespace. The application supervisor supplies the expected live execution to the host over a trusted registration path. Match kernel peer credentials (`SO_PEERCRED`, UID and PID) on the accepted socket to that registration while the supervisor tracks the original process lifetime. Pin a fresh alias to that connection. Check liveness at invocation and release. Retire the binding on exit or disconnect. Require fresh registration and approval on replacement, even with a reused PID.
 
 This design assumes trusted supervision and no socket passing or inheritance by other workers. A PID alone, a shared UID, a ready message or a claimed alias cannot prove continuity. Linux peer credentials describe the connecting peer. They do not attest code or remote machines. Keep this platform choice in the example. The portable core only consumes the verifier. The private-pipe test above does not exercise this socket design.
 
 ## Acceptance coverage
 
-The [existing tests](../tests/test_authorization.py) exercise the [T1–T9 contract](../SPEC.md#testing-decisions). The last column describes planned checks for the independent application.
+The [existing tests](../tests/test_authorization.py) exercise the [T1–T9 contract](../SPEC.md#testing-decisions). The last column identifies the independent application checks. See the [walkthrough](../examples/example-app/README.md) for commands and platform limits.
 
 | Case | Existing test (omit the `test_` prefix) | Integration follow-up |
 | --- | --- | --- |

@@ -120,6 +120,27 @@ Use the [parent issue](https://github.com/tyree88/ephemeral-agents/issues/1) for
 | [#77](https://github.com/tyree88/ephemeral-agents/issues/77) | M10 | 4 | Challenge the evaluation with deliberate regressions |
 | [#78](https://github.com/tyree88/ephemeral-agents/issues/78) | M11 | 4 | Publish the four-phase walkthrough and evidence |
 
+### BYO · Bring Your Own Agent and the Playground
+
+[Milestone 5](https://github.com/tyree88/ephemeral-agents/milestone/5) keeps the SDK in [one example application](examples/example-app/README.md). After worker binding, the browser and database paths proceed independently until PLAY4. Keep A2A optional.
+
+| ID | Issue | Outcome | Depends on |
+| --- | --- | --- | --- |
+| BYO1 | [#80](https://github.com/tyree88/ephemeral-agents/issues/80) | Public integration contract | Merged #79 |
+| BYO2 | [#81](https://github.com/tyree88/ephemeral-agents/issues/81) | Standalone SDK application and deterministic tool turn | #80 |
+| BYO3 | [#82](https://github.com/tyree88/ephemeral-agents/issues/82) | Verified execution binding | #81 |
+| PLAY1 | [#90](https://github.com/tyree88/ephemeral-agents/issues/90) | Redacted stream and replay | #82 |
+| PLAY2 | [#91](https://github.com/tyree88/ephemeral-agents/issues/91) | Accessible map and event history | #90 |
+| PLAY3 | [#92](https://github.com/tyree88/ephemeral-agents/issues/92) | Owner decisions, reapproval and retirement | #91 |
+| BYO4 | [#83](https://github.com/tyree88/ephemeral-agents/issues/83) | Per-request attribution on shared PostgreSQL | #82 |
+| BYO5 | [#84](https://github.com/tyree88/ephemeral-agents/issues/84) | Revoke A while B continues | #83 |
+| BYO6 | [#85](https://github.com/tyree88/ephemeral-agents/issues/85) | Expiry, outages, replay and recovery | #83 |
+| BYO7 | [#86](https://github.com/tyree88/ephemeral-agents/issues/86) | Cancel between lookup, release and publication | #84 |
+| PLAY4 | [#93](https://github.com/tyree88/ephemeral-agents/issues/93) | Guided browser comparison against measured SQL | #85, #86, #92 |
+| BYO8 | [#87](https://github.com/tyree88/ephemeral-agents/issues/87) | Local Qwen discovery, selection and assessment | #85, #86, #93 |
+| PLAY5 | [#94](https://github.com/tyree88/ephemeral-agents/issues/94) | Live browser comparison and model errors | #87 |
+| BYO9 | [#88](https://github.com/tyree88/ephemeral-agents/issues/88) | Clean reproduction, review and documentation | #87, #94 |
+
 ### C · Optional WAG experiment
 
 | Issue | ID | Depends | Change | Pass condition |
