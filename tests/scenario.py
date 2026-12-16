@@ -2,6 +2,7 @@
 
 import json
 import multiprocessing
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 
 
@@ -93,3 +94,50 @@ class IssuanceSnapshot:
             request.worker, request.action, request.resource
         ):
             raise PermissionError("Access denied")
+
+
+class Host:
+    """One test owns its bindings. A retired worker alias cannot be recycled."""
+
+    def __init__(self, launch):
+        self.launch = launch
+        self._workers = {}
+        self._instances = {}
+        self._cleanup = ExitStack()
+
+    def start(self, alias):
+        if alias in self._workers:
+            raise ValueError("Use a fresh worker alias")
+        client = self.launch(alias)
+        self._cleanup.callback(self.retire, alias)
+        self._workers[alias] = client
+        self._instances[alias] = client.instance_id
+        return client
+
+    def worker(self, alias):
+        return self._workers[alias]
+
+    def unbind(self, alias):
+        # Leave the channel open so an in-flight read can finish without releasing data.
+        self._instances.pop(alias, None)
+
+    def retire(self, alias):
+        self.unbind(alias)
+        client = self._workers[alias]
+        if client is not None:
+            self._workers[alias] = None  # Reserve the alias even after its worker exits.
+            client.close()
+
+    def verify(self, channel):
+        if channel is None:
+            return None
+        matches = []
+        for alias, instance in self._instances.items():
+            client = self._workers[alias]
+            if instance is not None and client.instance_id == instance and client.proves(channel):
+                matches.append(alias)
+        return matches[0] if len(matches) == 1 else None
+
+    def close(self):
+        self._instances.clear()
+        self._cleanup.close()

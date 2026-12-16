@@ -1,0 +1,106 @@
+# Engineering pitfalls
+
+Before changing a worker, tool or test, find the relevant failure below. Follow the evidence link to see what the check actually proves. Use the ID in the PR review so later contributors can trace the decision.
+
+[Authorization](#local-authorization) · [Release](#reproducibility-and-release) · [Portability](#runtime-portability) · [SPIRE](#optional-spiffespire) · [Checks and maintenance](#checks-and-maintenance)
+
+**Resolved** means the observed failure has a fix. **Guarded** marks a failure mode covered by a check. **Local only** limits a result to the trusted host. **Open** identifies a remaining gap. IDs stay stable across milestones.
+
+## Local authorization
+
+| ID · status | Failure and cause | What to preserve | Issue · PR | Regression evidence |
+| --- | --- | --- | --- | --- |
+| PFL-008 · Guarded | An approval retry can create another grant or reset the deadline. | Scope retry keys to the owner. Return the original handle for identical input, reject changed input and never reopen a closed assignment. | [#6][i6] · [#8][i8] · [PR #42][p42] | [Concurrent and owner retries][retry] · [Exact expiry][expiry] |
+| PFL-009 · Resolved | A denied read of beta appeared to target the approved bucket alpha. | Record requested and approved aliases separately. Correlate decisions with provider request IDs and exclude handles and raw payloads. | [#9][i9] · [PR #42][p42] | [Denied target][scope] · [Redacted events][audit] |
+| PFL-010 · Guarded | A worker can present a peer’s handle or claim another identity in its message. | Resolve the caller from the verified channel. Expect zero provider calls for copied handles, missing proof and identity fields. | [#10][i10] · [PR #42][p42] | [Channel binding][channel] |
+| PFL-011 · Guarded | Permissions frozen at issuance still admit a cancelled read. Blocking the entire worker would also break its other approvals. | Recheck the assignment on every invocation. Keep both workers alive. Expect call deltas of `1,0,1,1` versus `1,1,1,1` for the frozen control. | [#11][i11] · [#13][i13] · [PR #42][p42] | [Live and frozen runs][cancel] |
+| PFL-012 · Guarded | An admitted read can finish after cancellation or expiry. | Check again before releasing data. One provider call is expected in this race. No result may reach the worker. | [#12][i12] · [PR #42][p42] | [Paused read and deadline][late] |
+| PFL-013 · Guarded | Reusing a cached allow during an outage can bypass revocation. A restarted in-memory authority has lost its state. | Deny when verification or state is unavailable. Preserve cancellation through recovery and reject all old handles after restart. | [#8][i8] · [PR #42][p42] | [Simulated outages and restart][outage] |
+
+## Reproducibility and release
+
+| ID · status | Failure and cause | What to preserve | Issue · PR | Regression evidence |
+| --- | --- | --- | --- | --- |
+| PFL-014 · Guarded | A green offline job can be mistaken for Docker, SPIRE or cloud coverage. | Keep offline discovery independent of optional dependencies. Report each executed command, environment and skip separately. | [#15][i15] · [#16][i16] · [PR #43][p43] | [CI command](.github/workflows/offline.yml) · [Hosted run][ci] · [Runtime comparison](lab/README.md#reproduce-the-comparison) |
+| PFL-015 · Open | A hosted merge used a different author identity from the local checkout. A content scan misses commit metadata. | Check merge identity before publishing. Review tracked history, third-party notices and licensing separately. Keep publication approval with the maintainer. | [#17][i17] · [PR #43][p43] | Manual review of commit metadata and [distribution criteria](BUILD_PLAN.md#p--make-the-project-reproducible-for-a-public-reader). No automated release gate. |
+
+## Runtime portability
+
+| ID · status | Failure and cause | What to preserve | Issue · PR | Regression evidence |
+| --- | --- | --- | --- | --- |
+| PFL-001 · Resolved | Writing a denial to a dead Docker stream raised `BrokenPipeError` and hid the authorization decision. | Preserve the host denial after worker exit. Check for one call and a release denial. | [#19][i19] · [PR #44][p44] · [PR #53][p53] | [Docker exit][dockerexit] · [SPIRE exit][spireexit] · [Shared assertion][exit] |
+| PFL-002 · Resolved | Replacing the verifier with a mock skipped the real recipient check. | Invalidate the host binding while the provider is reading. Run the real adapter again at release. Reserve mocks for the separate outage test. | [#18][i18] · [#45][i45] · [PR #44][p44] · [PR #53][p53] | [Recipient recheck][recipient] |
+| PFL-016 · Guarded | Changing inventory along with an approval can hide a scope error. | Hold both buckets available. Change only the approval and retry key. Confirm that each fresh handle reads only its approved target. | [#18][i18] · [PR #44][p44] | [Fixed inventory][inventory] |
+| PFL-017 · Local only | A container ID by itself does not authenticate the sender. | Match the private attached stream and inspect the running container at each check. This costs a daemon call and assumes a trusted launcher. | [#19][i19] · [PR #44][p44] | [Docker verifier][dockerproof] · [Copied handle][channel] |
+
+## Optional SPIFFE/SPIRE
+
+| ID · status | Failure and cause | What to preserve | Issue · PR | Regression evidence |
+| --- | --- | --- | --- | --- |
+| PFL-003 · Resolved | Server and Agent health passed before registration reached the workload. | Wait for an actual SVID fetch. Also confirm that an unregistered UID is denied. | [#47][i47] · [PR #53][p53] | [Startup checks][health] via `./lab/run.sh health` |
+| PFL-004 · Resolved | Registrations used a logical node name as parent. The attested agent had a different ID and workers received no identity. | Register under the agent ID returned by the server. Verify both worker identities. | [#47][i47] · [#48][i48] · [PR #53][p53] | [Registration][parent] · [Peer checks][peers] |
+| PFL-005 · Resolved | A short test could remove a Docker container before attach completed. Tests passed despite daemon errors. | Wait for the worker to echo readiness before returning from launch. Inspect stderr as well as exit status. | [#45][i45] · [#51][i51] · [PR #53][p53] | [Handshake][handshake] runs on every Docker case. No dedicated timing test. |
+| PFL-006 · Local only | Concurrent or replacement processes can share a SPIFFE ID. Checking only that ID would let one inherit another’s approval. | Pin the verified execution. Reject cross-handle reads in both directions. Retire the old alias and require fresh approval after replacement. | [#46][i46] · [#51][i51] · [PR #53][p53] | [Concurrent and replacement cases][sameid] · [Ambiguous proof][ambiguous] |
+| PFL-007 · Open | The lab relies on private sockets and a trusted launcher. A remote peer lacks that local continuity evidence. | Before claiming multi-host support, prove independent instance identity across hosts and repeat the copied-handle, renewal and replacement cases. | [#49][i49] · [#50][i50] · [PR #53][p53] | [Local control][sameid] · [Trust assumptions](ARD.md#worker-binding). No distributed regression yet. |
+| PFL-018 · Guarded | Certificate renewal can be confused with fresh authorization. | Observe a new certificate on the same process. Keep cancellation effective and preserve the original assignment deadline at 300 seconds. | [#51][i51] · [PR #53][p53] | [Real SVID renewal and simulated deadline][renewal] |
+| PFL-019 · Resolved | A replacement test closed a worker manually, then teardown closed it again. | Let the host retire each worker once. Keep unbinding separate so an in-flight denial can still be observed. | [#45][i45] · [#51][i51] · [PR #53][p53] | [Retirement implementation][retire] · [Replacement case][sameid]. No direct close-count assertion. |
+
+## Checks and maintenance
+
+Run the relevant checks from the repository root. A workflow or startup check covers only the path it runs.
+
+| Path | Command |
+| --- | --- |
+| Offline and host binding | `python3 -m unittest discover -s tests -v` |
+| Docker | `python3 -m unittest discover -s tests -p docker_suite.py -v` |
+| SPIRE registration only | `./lab/run.sh health` |
+| SPIRE identity, shared cases and lifecycle | `./lab/run.sh` |
+
+Update an existing row when a failure recurs. For a new cause, assign the next unused PFL number and place it under the milestone that exposed it. Link the issue, PR and smallest relevant check. Use a commit permalink for code evidence so line numbers stay meaningful. If coverage is manual or missing, give the reproduction step or the evidence needed to close the gap. Keep examples synthetic and redact identifiers and credentials.
+
+[i6]: https://github.com/tyree88/ephemeral-agents/issues/6
+[i8]: https://github.com/tyree88/ephemeral-agents/issues/8
+[i9]: https://github.com/tyree88/ephemeral-agents/issues/9
+[i10]: https://github.com/tyree88/ephemeral-agents/issues/10
+[i11]: https://github.com/tyree88/ephemeral-agents/issues/11
+[i12]: https://github.com/tyree88/ephemeral-agents/issues/12
+[i13]: https://github.com/tyree88/ephemeral-agents/issues/13
+[i15]: https://github.com/tyree88/ephemeral-agents/issues/15
+[i16]: https://github.com/tyree88/ephemeral-agents/issues/16
+[i17]: https://github.com/tyree88/ephemeral-agents/issues/17
+[i18]: https://github.com/tyree88/ephemeral-agents/issues/18
+[i19]: https://github.com/tyree88/ephemeral-agents/issues/19
+[i45]: https://github.com/tyree88/ephemeral-agents/issues/45
+[i46]: https://github.com/tyree88/ephemeral-agents/issues/46
+[i47]: https://github.com/tyree88/ephemeral-agents/issues/47
+[i48]: https://github.com/tyree88/ephemeral-agents/issues/48
+[i49]: https://github.com/tyree88/ephemeral-agents/issues/49
+[i50]: https://github.com/tyree88/ephemeral-agents/issues/50
+[i51]: https://github.com/tyree88/ephemeral-agents/issues/51
+[p42]: https://github.com/tyree88/ephemeral-agents/pull/42
+[p43]: https://github.com/tyree88/ephemeral-agents/pull/43
+[p44]: https://github.com/tyree88/ephemeral-agents/pull/44
+[p53]: https://github.com/tyree88/ephemeral-agents/pull/53
+[ci]: https://github.com/tyree88/ephemeral-agents/actions/runs/49770801997
+[retry]: https://github.com/tyree88/ephemeral-agents/blob/defdb40e8ae715e5e360c5a3cab1ca134ff1f338/tests/test_authorization.py#L65-L80
+[expiry]: https://github.com/tyree88/ephemeral-agents/blob/defdb40e8ae715e5e360c5a3cab1ca134ff1f338/tests/test_authorization.py#L118-L131
+[scope]: https://github.com/tyree88/ephemeral-agents/blob/defdb40e8ae715e5e360c5a3cab1ca134ff1f338/tests/test_authorization.py#L105-L117
+[audit]: https://github.com/tyree88/ephemeral-agents/blob/defdb40e8ae715e5e360c5a3cab1ca134ff1f338/tests/test_authorization.py#L150-L163
+[channel]: https://github.com/tyree88/ephemeral-agents/blob/defdb40e8ae715e5e360c5a3cab1ca134ff1f338/tests/test_authorization.py#L164-L178
+[cancel]: https://github.com/tyree88/ephemeral-agents/blob/defdb40e8ae715e5e360c5a3cab1ca134ff1f338/tests/test_authorization.py#L179-L225
+[late]: https://github.com/tyree88/ephemeral-agents/blob/defdb40e8ae715e5e360c5a3cab1ca134ff1f338/tests/test_authorization.py#L226-L262
+[outage]: https://github.com/tyree88/ephemeral-agents/blob/defdb40e8ae715e5e360c5a3cab1ca134ff1f338/tests/test_authorization.py#L132-L149
+[exit]: https://github.com/tyree88/ephemeral-agents/blob/defdb40e8ae715e5e360c5a3cab1ca134ff1f338/tests/test_authorization.py#L263-L278
+[recipient]: https://github.com/tyree88/ephemeral-agents/blob/defdb40e8ae715e5e360c5a3cab1ca134ff1f338/tests/test_authorization.py#L279-L289
+[inventory]: https://github.com/tyree88/ephemeral-agents/blob/defdb40e8ae715e5e360c5a3cab1ca134ff1f338/tests/test_authorization.py#L81-L91
+[dockerexit]: https://github.com/tyree88/ephemeral-agents/blob/defdb40e8ae715e5e360c5a3cab1ca134ff1f338/tests/docker_suite.py#L77-L78
+[dockerproof]: https://github.com/tyree88/ephemeral-agents/blob/defdb40e8ae715e5e360c5a3cab1ca134ff1f338/tests/docker_suite.py#L43-L50
+[handshake]: https://github.com/tyree88/ephemeral-agents/blob/defdb40e8ae715e5e360c5a3cab1ca134ff1f338/tests/docker_suite.py#L34-L41
+[spireexit]: https://github.com/tyree88/ephemeral-agents/blob/defdb40e8ae715e5e360c5a3cab1ca134ff1f338/lab/spire_cases.py#L79-L80
+[sameid]: https://github.com/tyree88/ephemeral-agents/blob/defdb40e8ae715e5e360c5a3cab1ca134ff1f338/lab/spire_cases.py#L50-L78
+[renewal]: https://github.com/tyree88/ephemeral-agents/blob/defdb40e8ae715e5e360c5a3cab1ca134ff1f338/lab/spire_cases.py#L15-L43
+[health]: https://github.com/tyree88/ephemeral-agents/blob/defdb40e8ae715e5e360c5a3cab1ca134ff1f338/lab/start.py#L45-L55
+[parent]: https://github.com/tyree88/ephemeral-agents/blob/defdb40e8ae715e5e360c5a3cab1ca134ff1f338/lab/start.py#L40-L44
+[peers]: https://github.com/tyree88/ephemeral-agents/blob/defdb40e8ae715e5e360c5a3cab1ca134ff1f338/lab/identity_cases.py#L8-L28
+[ambiguous]: https://github.com/tyree88/ephemeral-agents/blob/defdb40e8ae715e5e360c5a3cab1ca134ff1f338/tests/test_binding.py#L23-L40
+[retire]: https://github.com/tyree88/ephemeral-agents/blob/defdb40e8ae715e5e360c5a3cab1ca134ff1f338/tests/scenario.py#L120-L129

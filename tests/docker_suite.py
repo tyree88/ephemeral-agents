@@ -32,6 +32,13 @@ class DockerWorker:
             docker("rm", "-f", self.instance_id)
             raise
         self.channel = self.process.stdout
+        # Even policy-only cases must wait for attach before teardown can remove the container.
+        try:
+            if self.exchange("ready") != "ready":
+                raise RuntimeError("Unexpected worker handshake")
+        except BaseException:
+            self.close()
+            raise
 
     def proves(self, channel):
         if channel is not self.channel or self.process.poll() is not None:
@@ -64,23 +71,8 @@ class DockerWorker:
 
 
 class DockerAuthorizationTests(AuthorizationCases, unittest.TestCase):
-    launch = DockerWorker
+    def launch(self, alias):
+        return DockerWorker()
 
     def test_worker_exit_during_read_preserves_denial(self):
-        # Keep the shared pair alive for the remaining cases.
-        worker = DockerWorker()
-        self.addCleanup(worker.close)
-        self.clients = {**self.clients, self.a: worker}
-
-        def stop_during_read(resource, request_id):
-            metadata = self.lab.metadata(resource, request_id)
-            docker("kill", worker.instance_id)
-            worker.process.wait(timeout=5)
-            return metadata
-
-        self.tool.provider = stop_during_read
-        with self.assertRaises(PermissionError):
-            self.read(self.approval())
-        self.assertEqual(len(self.lab.calls), 1)
-        self.assertEqual(self.auth.events[-1]["phase"], "release")
-        self.assertEqual(self.auth.events[-1]["reason"], "wrong_recipient")
+        self.assert_exit_denied(lambda worker: docker("kill", worker.instance_id))
