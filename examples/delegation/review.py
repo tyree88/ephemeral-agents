@@ -5,8 +5,8 @@ import subprocess
 import sys
 import time
 from contextlib import contextmanager, suppress
+from dataclasses import dataclass, field
 from pathlib import Path
-from dataclasses import dataclass
 from threading import Lock
 
 from authorization import Authority, MetadataTool
@@ -30,7 +30,6 @@ class Specialist(StreamWorker):
     def close(self):
         with suppress(BrokenPipeError), self.process:
             self.process.kill()
-
 
 
 @dataclass(frozen=True)
@@ -122,7 +121,13 @@ class Review:
             try:
                 self.cancel("owner")
             finally:
-                host.close()
+                failure = sys.exception()
+                try:
+                    host.close()
+                except Exception:
+                    if failure is None:
+                        raise
+                    failure.add_note("Worker cleanup also failed. Check the local fixture.")
 
 
 @dataclass
@@ -132,6 +137,7 @@ class Execution:
     review: Review
     worker: StreamWorker
     tool: MetadataTool
+    _delivery: Lock = field(default_factory=Lock, init=False)
 
     def read(self):
         args = self.worker.exchange({"resource": self.review.resource})
@@ -152,6 +158,11 @@ class Execution:
     def deliver(self, recipient):
         if recipient != self.review.recipient:
             raise PermissionError("Wrong recipient")
+        # Only one exchange at a time on this private stream.
+        with self._delivery:
+            return self._publish()
+
+    def _publish(self):
         finding = self.assess()
         if self.tool.verify(self.worker.channel) != self.review.alias:
             raise PermissionError("Worker exited")

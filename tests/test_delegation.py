@@ -1,5 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from threading import Event
+from unittest.mock import patch
 import unittest
 
 from examples.delegation.review import Commissioner, Finding, Proposal, Specialist, discover
@@ -160,3 +162,65 @@ class LaunchTests(unittest.TestCase):
             trace = str(run.review.authority.events)
             self.assertNotIn(run.review._handle, trace)
             self.assertNotIn("private", trace)
+
+    def test_cancel_before_shutdown(self):
+        with self.review.start("owner", self.lab.metadata) as run:
+            with self.assertRaises(PermissionError):
+                self.review.cancel("discovery")
+            for _ in range(2):
+                self.assertEqual(self.review.cancel("owner"), "cancelled")
+            with self.assertRaises(PermissionError):
+                run.deliver("reviewer")
+            self.assertIsNone(run.worker.process.poll())
+            self.assertFalse(self.lab.calls)
+
+    def test_late_result(self):
+        for stage in ("lookup", "finding"):
+            for end in ("cancelled", "expired"):
+                with self.subTest(stage=stage, end=end):
+                    self.race(stage, end)
+
+    def race(self, stage, end):
+        review = self.approve(stage + end)
+        before = len(self.lab.calls)
+        paused, resume = Event(), Event()
+        with review.start("owner", self.lab.metadata) as run, ThreadPoolExecutor(1) as pool:
+            target, name = (run.tool, "provider") if stage == "lookup" else (run, "assess")
+            original = getattr(target, name)
+
+            def hold(*args):
+                value = original(*args)
+                paused.set()
+                self.assertTrue(resume.wait(5))
+                return value
+
+            with patch.object(target, name, hold):
+                result = pool.submit(run.deliver, "reviewer")
+                try:
+                    self.assertTrue(paused.wait(5))
+                    if end == "cancelled":
+                        review.cancel("owner")
+                    else:
+                        self.now += 60
+                finally:
+                    resume.set()
+                with self.assertRaises(PermissionError):
+                    result.result(timeout=5)
+        self.assertEqual(len(self.lab.calls), before + 1)
+        self.assertEqual(review.cancel("owner"), end)
+
+    def test_exit_and_cleanup_error(self):
+        with self.assertRaisesRegex(PermissionError, "Worker exited") as failure:
+            with self.review.start("owner", self.lab.metadata) as run:
+                assess = run.assess
+
+                def exit_after_finding():
+                    finding = assess()
+                    run.worker.close()
+                    run.worker.close = lambda: (_ for _ in ()).throw(OSError())
+                    return finding
+
+                run.assess = exit_after_finding
+                run.deliver("reviewer")
+        self.assertIn("cleanup", failure.exception.__notes__[0])
+        self.assertEqual(self.review.cancel("owner"), "cancelled")
