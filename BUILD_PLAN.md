@@ -11,7 +11,7 @@
 3. **Portability.** R1–R2. Reuse the suite with another identity source and launcher. Report only environments exercised.
 4. **Optional SPIFFE/SPIRE.** S1–S8 exercise workload identity on a single trusted host.
 5. **PostgreSQL integration.** PG1–PG9 connect an isolated local agent to the protected tool. SPIRE remains optional.
-6. **Optional examples.** B covers A2A commissioning, C covers a draft-based token exchange and G covers GKE. Pick each independently. No example gates the local release.
+6. **Optional examples.** B covers local commissioning with an optional A2A adapter, C covers a draft-based token exchange and G covers GKE. Pick each independently. No example gates the local release.
 
 ## Task map
 
@@ -83,20 +83,24 @@ Use the [parent issue](https://github.com/tyree88/ephemeral-agents/issues/1) for
 | [#61](https://github.com/tyree88/ephemeral-agents/issues/61) | PG8 | PG4 | Run deterministic CI without inference |
 | [#62](https://github.com/tyree88/ephemeral-agents/issues/62) | PG9 | PG7, PG8 | Reproduce the developer quickstart |
 
-### B · Create specialists dynamically over A2A
+### B · Dynamic specialist delegation
 
-| Issue | ID | Depends | Change | Pass condition |
-|---|---|---|---|---|
-| [#20](https://github.com/tyree88/ephemeral-agents/issues/20) | B1 | P2 | Register a storage-review skill on a stable A2A service using the selected SDK. Verify the existing client contract or supply a minimal client. | A real client discovers the skill and submits a task. Reject unauthenticated callers and requests without independent owner approval. |
-| [#21](https://github.com/tyree88/ephemeral-agents/issues/21) | B2 | B1, A5 | Connect discovery output to a structured proposal. | An empty environment creates zero tasks. An approved bucket creates one. A bucket name cannot introduce instructions. |
-| [#22](https://github.com/tyree88/ephemeral-agents/issues/22) | B3 | B2, A8 | Launch one local worker process per approved task from a fixed entry point. | Two independent requests produce different agent IDs. A duplicate starts no extra process. |
-| [#23](https://github.com/tyree88/ephemeral-agents/issues/23) | B3a | B3 | Bind each trusted launcher channel to one instance and one assignment. | Reject a swapped handle, invented worker ID and reused bootstrap proof. |
-| [#24](https://github.com/tyree88/ephemeral-agents/issues/24) | B4 | B3a | Give the worker only the assigned tool and return a typed assessment artifact. | The authorized recipient gets only the approved finding, never raw metadata. No credentials appear in messages, artifacts or model inputs. |
-| [#25](https://github.com/tyree88/ephemeral-agents/issues/25) | B5 | B4 | Wire A2A cancellation into task state before stopping the worker. | A cancelled task cannot publish a late success. A second cancellation is safe. |
-| [#26](https://github.com/tyree88/ephemeral-agents/issues/26) | B6 | B5 | Hold two workers open before delivery. Cancel A, then retry before expiry. | A fails before provider access and cannot publish. B succeeds even on the same bucket. Repeat with different buckets, an outage and a swapped handle. |
+[Milestone 3](https://github.com/tyree88/ephemeral-agents/milestone/3) runs without A2A. Keep owner approval separate from discovery.
 
-**Checkpoint B.** Run one real A2A exchange and capture its sanitized trace. Label deterministic planner replays and live model runs separately.
+| Issue | ID | Depends | Change and pass condition |
+|---|---|---|---|
+| [#21](https://github.com/tyree88/ephemeral-agents/issues/21) | B2 | A5 | Turn inventory into proposals only. Reject instructions and extra fields. |
+| [#64](https://github.com/tyree88/ephemeral-agents/issues/64) | B2a | B2, A4 | Require an independent owner decision. Retries preserve scope and deadline. |
+| [#22](https://github.com/tyree88/ephemeral-agents/issues/22) | B3 | B2a, A8 | Reserve one launch per approval and clean up partial starts. |
+| [#23](https://github.com/tyree88/ephemeral-agents/issues/23) | B3a | B3, S1 | Bind the private channel to one execution. Swapped handles cause zero calls. |
+| [#24](https://github.com/tyree88/ephemeral-agents/issues/24) | B4 | B3a | Release only a typed finding to the approved recipient. Close and retire. |
+| [#25](https://github.com/tyree88/ephemeral-agents/issues/25) | B5 | B4 | Commit cancellation before shutdown. Block late findings. |
+| [#26](https://github.com/tyree88/ephemeral-agents/issues/26) | B6 | B5 | Cancel A while B succeeds. Test outages and replay offline. |
+| [#65](https://github.com/tyree88/ephemeral-agents/issues/65) | B7 | B6, PG9 | Count PostgreSQL lookups separately from deliveries in CI. |
+| [#66](https://github.com/tyree88/ephemeral-agents/issues/66) | B8 | B7 | Reproduce from a clean checkout and record negative controls. |
+| [#20](https://github.com/tyree88/ephemeral-agents/issues/20) | B1 | P2, B6 | Optional A2A adapter outside the milestone. Discover and submit through a real authenticated client. Preserve independent approval, cancellation and recipient checks. |
 
+**Checkpoint B.** Trace two independent reviews through retirement. Label deterministic replays separately from live inference. Record a real protocol exchange only when running B1.
 
 ### C · Optional WAG experiment
 

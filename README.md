@@ -120,7 +120,7 @@ An assessment owner separately approves a specialist to read metadata for `alpha
 
 The specialist's authority comes from the assessment owner. The parent cannot grant itself more permissions by creating a child, and it never receives the child's credentials.
 
-The [A2A example in the build plan](BUILD_PLAN.md#b--create-specialists-dynamically-over-a2a) explores this case. A single existing agent could use the same authorization model without an orchestrator.
+The [A2A example in the build plan](BUILD_PLAN.md#b--dynamic-specialist-delegation) explores this case. A single existing agent could use the same authorization model without an orchestrator.
 
 </details>
 
@@ -153,10 +153,10 @@ Each source links to the code, documentation or specification that informed a de
 
 | Source | Idea we drew from it | How we plan to apply it | Checks |
 | --- | --- | --- | --- |
-| [Agent Principal Profiles][Agent Principal Profiles] | A specialist needs its own authorization when another agent requests work. | Check the requester against an independent approval. Return only the approved finding. | [A4](BUILD_PLAN.md#a--prove-the-permission-boundary-locally), [B4](BUILD_PLAN.md#b--create-specialists-dynamically-over-a2a) |
-| [kube-agents][task credential] | A task credential is bound to a specific worker. | Reject a copied task handle when the authenticated worker differs from the assigned worker. | [A9](BUILD_PLAN.md#a--prove-the-permission-boundary-locally), [B3a](BUILD_PLAN.md#b--create-specialists-dynamically-over-a2a) |
+| [Agent Principal Profiles][Agent Principal Profiles] | A specialist needs its own authorization when another agent requests work. | Check the requester against an independent approval. Return only the approved finding. | [A4](BUILD_PLAN.md#a--prove-the-permission-boundary-locally), [B4](BUILD_PLAN.md#b--dynamic-specialist-delegation) |
+| [kube-agents][task credential] | A task credential is bound to a specific worker. | Reject a copied task handle when the authenticated worker differs from the assigned worker. | [A9](BUILD_PLAN.md#a--prove-the-permission-boundary-locally), [B3a](BUILD_PLAN.md#b--dynamic-specialist-delegation) |
 | [AgentWrit][revocation] | A broker can revoke access at the task level. | Check live assignment state at the tool on every call. Cancel one worker while another keeps reading the same bucket. | [A7](BUILD_PLAN.md#a--prove-the-permission-boundary-locally), [A10](BUILD_PLAN.md#a--prove-the-permission-boundary-locally) |
-| [Agent Substrate][Agent Substrate] | A trusted gateway can keep provider credentials outside the agent. | Keep credentials in the tool service. Verify that workers cannot access storage directly in the GKE example. | [B4](BUILD_PLAN.md#b--create-specialists-dynamically-over-a2a), [G6](BUILD_PLAN.md#g--optional-gke-deployment) |
+| [Agent Substrate][Agent Substrate] | A trusted gateway can keep provider credentials outside the agent. | Keep credentials in the tool service. Verify that workers cannot access storage directly in the GKE example. | [B4](BUILD_PLAN.md#b--dynamic-specialist-delegation), [G6](BUILD_PLAN.md#g--optional-gke-deployment) |
 | [Agent Credential Broker][Agent Credential Broker] | Kubernetes TokenReview provides audience and workload evidence. | In the GKE example, require a verified pod UID and match it to the Job and assignment. | [G4](BUILD_PLAN.md#g--optional-gke-deployment) |
 | [Claude Managed Agents][Claude Managed Agents] | An agent identity can span multiple sessions. | Test assignment cancellation independently of token expiry in the optional grant flow. | [C5](BUILD_PLAN.md#c--optional-wag-experiment), [C6](BUILD_PLAN.md#c--optional-wag-experiment) |
 | [OAuth WAG draft 02][WAG draft 02] | A workload can request access under its own identity. | In the optional exchange, distinguish the signed grant from the API access token. Reject both paths after cancellation. | [C2](BUILD_PLAN.md#c--optional-wag-experiment), [C5](BUILD_PLAN.md#c--optional-wag-experiment) |
