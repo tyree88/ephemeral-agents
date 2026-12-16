@@ -2,7 +2,7 @@
 
 Before changing a worker, tool or test, find the relevant failure below. Follow the evidence link to see what the check actually proves. Use the ID in the PR review so later contributors can trace the decision.
 
-[Authorization](#local-authorization) · [Release](#reproducibility-and-release) · [Portability](#runtime-portability) · [SPIRE](#optional-spiffespire) · [PostgreSQL](#postgresql-agent) · [Delegation](#dynamic-delegation) · [Checks and maintenance](#checks-and-maintenance)
+[Authorization](#local-authorization) · [Release](#reproducibility-and-release) · [Portability](#runtime-portability) · [SPIRE](#optional-spiffespire) · [PostgreSQL](#postgresql-agent) · [Delegation](#dynamic-delegation) · [Local models](#local-models) · [Checks and maintenance](#checks-and-maintenance)
 
 **Resolved** means the observed failure has a fix. **Guarded** marks a failure mode covered by a check. **Local only** limits a result to the trusted host. **Open** identifies a remaining gap. IDs stay stable across milestones.
 
@@ -64,6 +64,13 @@ Before changing a worker, tool or test, find the relevant failure below. Follow 
 | PFL-027 · Guarded | Discovery could approve its own proposal if the host trusts requester fields. | Reject authority fields and require an independent owner. Bind the recipient and scope on retry. | [#64](https://github.com/tyree88/ephemeral-agents/issues/64) · [PR #67](https://github.com/tyree88/ephemeral-agents/pull/67) | [Regression](https://github.com/tyree88/ephemeral-agents/blob/1ccbcca48cc409af5dd042c07b1510df760c6442/tests/test_delegation.py#L23) |
 | PFL-028 · Guarded | Another review might accept an already claimed worker if a ready message counts as binding. | Reserve the private channel once within the commissioner. Reject a second claim without retiring the original worker. | [#23](https://github.com/tyree88/ephemeral-agents/issues/23) · [PR #67](https://github.com/tyree88/ephemeral-agents/pull/67) | [Regression](https://github.com/tyree88/ephemeral-agents/blob/95e1ffb5a10ac96b13b27f19fc87c53f7c0c9cfe/tests/test_delegation.py#L124) |
 | PFL-029 · Guarded | An oversized reply can decode to a valid finding when JSON discards whitespace. | Limit the frame before decoding. Send a padded boolean through a real process pipe. | [#24](https://github.com/tyree88/ephemeral-agents/issues/24) · [PR #67](https://github.com/tyree88/ephemeral-agents/pull/67) | [Regression](https://github.com/tyree88/ephemeral-agents/blob/95e1ffb5a10ac96b13b27f19fc87c53f7c0c9cfe/tests/test_delegation.py#L134) |
+
+## Local models
+
+| ID · status | Failure and cause | What to preserve | Issue · PR | Regression evidence |
+| --- | --- | --- | --- | --- |
+| PFL-030 · Guarded | Qwen returned the same valid boolean for opposite inputs in early prompt probes. | Test changed rows and compare the claim to the result of this authorized read. Withhold contradictions. | [#69](https://github.com/tyree88/ephemeral-agents/issues/69) · [PR #79](https://github.com/tyree88/ephemeral-agents/pull/79) | [Stale answer](https://github.com/tyree88/ephemeral-agents/blob/9755be7b094bae301cbbd15ca5bec5b29d5c9e18/tests/test_model.py#L46) |
+| PFL-031 · Guarded | A valid read can expire while inference is pending. | Use the original deadline at publication and count the already admitted read. | [#70](https://github.com/tyree88/ephemeral-agents/issues/70) · [PR #79](https://github.com/tyree88/ephemeral-agents/pull/79) | [Expiry](https://github.com/tyree88/ephemeral-agents/blob/9755be7b094bae301cbbd15ca5bec5b29d5c9e18/tests/test_model.py#L103) |
 
 ## Checks and maintenance
 

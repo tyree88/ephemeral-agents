@@ -26,6 +26,14 @@ Red marks the owner decision and live assignment. Green shows how the host relay
 
 [Run the example and inspect the negative controls](examples/delegation/README.md) · [Optional A2A follow-up](https://github.com/tyree88/ephemeral-agents/issues/20)
 
+## Run a Qwen specialist
+
+[Set up the model and run the comparison](examples/delegation/EVALUATION.md). A dynamically launched worker asks local Qwen to choose a tool and classify the observed region. The host checks the claim against the same lookup before publishing it.
+
+![An approved networkless specialist uses a trusted relay to reach local Qwen. Only the protected tool reads PostgreSQL. The host publishes a verified finding after completion.](docs/model.svg)
+
+The red checks enforce access. The green host relays only the allowed messages. Cancelling during the final model request can still prevent delivery to the reviewer.
+
 ## Try it with a real agent and PostgreSQL
 
 [Developer quickstart](examples/postgres/README.md) · [Live model trace](examples/postgres/README.md#observed-live-run) · [Integration tests](examples/postgres/test_postgres.py)
