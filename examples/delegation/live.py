@@ -4,7 +4,9 @@ import argparse
 import hashlib
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 
 from examples.postgres.fixture import fixture
 from examples.postgres.gateway import IMAGE
@@ -50,7 +52,24 @@ def confirmed_denial(review, stage, error):
                for event in review.authority.events)
 
 
-def evaluate(lab, review, expected, port, stage="approved", *, task):
+def check_peer(run, peer):
+    try:
+        run.deliver(peer.alias)
+    except PermissionError:
+        pass
+    else:
+        raise RuntimeError("Wrong recipient accepted")
+    try:
+        run.tool.invoke(run.worker.channel, dict(handle=peer._handle, action="metadata.read",
+                                                 resource=run.review.resource))
+    except PermissionError:
+        if run.review.authority.events[-1]["reason"] != "unknown_assignment":
+            raise
+    else:
+        raise RuntimeError("Peer handle accepted")
+
+
+def evaluate(lab, review, expected, port, stage="approved", *, task, synchronize=None, peer=None):
     """Each review owns the entire reader counter window on this fixture."""
     provider = Postgres(lab.reader)
     launches = 0
@@ -58,6 +77,8 @@ def evaluate(lab, review, expected, port, stage="approved", *, task):
 
     def checkpoint(phase):
         nonlocal cancelled
+        if synchronize and phase == "select":
+            synchronize.wait()
         if stage == phase:
             cancelled = review.cancel("owner") == "cancelled"
 
@@ -78,6 +99,8 @@ def evaluate(lab, review, expected, port, stage="approved", *, task):
     try:
         if review is not None:
             with review.start("owner", lookup, launch) as run:
+                if peer is not None:
+                    check_peer(run, peer)
                 try:
                     finding = run.deliver("reviewer")
                 except PermissionError as error:
@@ -183,10 +206,47 @@ def discovery_cases(port, lab, *, specialist_port=None, changed=False):
         raise ModelError("Investigation set differed from labels")
 
 
+def concurrent_cases(port, first_lab):
+    """The same logical data lives in two fixtures so each counter has one reader."""
+    with fixture() as peer_lab, ThreadPoolExecutor(2) as pool:
+        first_lab.admin("UPDATE records SET region='east' WHERE resource='alpha'")
+        for target in ("alpha", "beta"):
+            for stage in ("select", "assess"):
+                planner = Session(port)
+                proposals = propose(inventory(("unknown", "unknown")), planner)
+                print(json.dumps(dict(pair=target, checkpoint=stage, planner="qwen",
+                                      proposed=[p.resource for p in proposals], calls=planner.calls,
+                                      tokens=planner.tokens, inference_ms=round(1000 * planner.seconds))),
+                      flush=True)
+                by_name = {p.resource: p for p in proposals}
+                if set(by_name) != {"alpha", "beta"}:
+                    raise ModelError("Missing concurrent review proposal")
+                host = Commissioner()
+                reviews = []
+                for key, name in (("a", "alpha"), ("b", target)):
+                    review = host.decide("owner", key, by_name[name], allow=True)
+                    if host.decide("owner", key, by_name[name], allow=True) is not review:
+                        raise RuntimeError("Duplicate approval")
+                    reviews.append(review)
+
+                # Wait after dispatch on both streams. The server may serialize computation.
+                barrier = Barrier(2, timeout=15)
+                group = target + "-" + stage
+                futures = []
+                for index, lab in enumerate((first_lab, peer_lab)):
+                    futures.append(pool.submit(
+                        evaluate, lab, reviews[index], index == 0 or target == "alpha", port,
+                        stage if index == 0 else "approved", task=group + ("-b" if index else "-a"),
+                        synchronize=barrier, peer=reviews[1 - index],
+                    ))
+                for future in futures:
+                    future.result()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repeat", type=int, default=1)
-    parser.add_argument("--phase", type=int, choices=(1, 2, 3), default=1)
+    parser.add_argument("--phase", type=int, choices=(1, 2, 3, 4), default=1)
     options = parser.parse_args()
     if options.repeat < 1:
         parser.error("Expected a positive repetition count")
@@ -202,6 +262,8 @@ def main():
                 baseline(port, lab)
             elif options.phase == 2:
                 discovery_cases(port, lab)
+            elif options.phase == 4:
+                concurrent_cases(port, lab)
             else:
                 for planner in (None, port):
                     for specialist in (None, port):
