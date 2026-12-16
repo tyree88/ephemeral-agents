@@ -38,7 +38,7 @@ function Canvas({ event, choose, narrow }) {
     id, type: 'role', width: 198, height: id === 'db' ? 66 : 76, position: { x, y }, data: { id, title, subtitle, muted, choose },
   })
   const nodes = [
-    node('lead', 'Discovery', event ? 'Proposed alpha' : 'Inventory check', 0, 0),
+    node('lead', 'Discovery', event?.proposed ? 'Proposed alpha' : 'Inventory check', 0, 0),
     ...['a', 'b'].map((id, i) => {
       const w = workers[id]
       const label = w ? (w.execution === 'Running' ? w.permission : w.execution) : 'Not started'

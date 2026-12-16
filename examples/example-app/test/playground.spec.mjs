@@ -137,3 +137,32 @@ test('lost connection never replays an owner decision', async ({ page, context }
   await click(page, 'End run')
   await expect(page.locator('.statbar')).toContainText('Reads 1')
 })
+
+for (const variant of ['Qwen', 'QwenChanged']) {
+  test('live browser run with ' + variant, async ({ page }) => {
+    test.skip(!process.env.PLAY_LIVE, 'Requires Docker and pinned local Qwen')
+    test.setTimeout(100000)
+    await page.goto('/')
+    await page.getByLabel('Data source').selectOption(variant)
+    await click(page, 'Start investigation')
+    await click(page, 'Approve both')
+    for (const name of ['Run both checks', 'Revoke Agent A', 'Retry both checks', 'Reapprove A', 'Run A again']) {
+      await click(page, name)
+    }
+    const label = variant === 'Qwen' ? 'Matches east' : 'Outside east'
+    await expect(page.locator('.worker').first()).toContainText(label)
+    await expect(page.locator('.worker').last()).toContainText(label)
+    await click(page, 'Stop workers')
+    await expect(page.locator('.mapNode.b')).toContainText('Exited')
+    const trace = (await page.locator('pre').allTextContents()).map(line => JSON.parse(line)).reverse()
+    const ids = kind => trace.filter(e => e.kind === kind).map(e => e.request)
+    expect(ids('selected')).toHaveLength(5)
+    expect(ids('denied')).toHaveLength(1)
+    expect(ids('lookup')).toHaveLength(4)
+    expect(ids('released')).toEqual(ids('lookup'))
+    expect(ids('assessed')).toEqual(ids('released'))
+    expect(ids('published')).toEqual(ids('lookup').slice(-2))
+    expect(trace.every(e => e.mode === 'Qwen' && e.provider === 'PostgreSQL')).toBe(true)
+    expect(JSON.stringify(trace)).not.toMatch(/private-a|handle|prompt|password|gguf|127.0.0.1/)
+  })
+}

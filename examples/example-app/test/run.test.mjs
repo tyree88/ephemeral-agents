@@ -84,3 +84,19 @@ test('authority outage and secret host details cannot turn into approval or a ra
   assert.doesNotMatch(JSON.stringify(run.events), /sentinel/)
   await run.expire()
 })
+
+test('missing weights never fall back to scripted discovery', async () => {
+  const prior = process.env.EA_MODEL
+  process.env.EA_MODEL = '/missing-model-for-test'
+  try {
+    const run = new Investigation()
+    await run.begin('PostgreSQL', true)
+    assert.equal(run.phase, 'inconclusive')
+    assert.equal(run.events[0].reason, 'missing_weights')
+    assert.equal(run.events.some(event => event.kind === 'proposed'), false)
+    await run.expire()
+  } finally {
+    if (prior === undefined) delete process.env.EA_MODEL
+    else process.env.EA_MODEL = prior
+  }
+})

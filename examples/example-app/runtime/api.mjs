@@ -70,7 +70,9 @@ export function playground(origin, createRun = () => new Investigation()) {
       if (run && run.phase !== 'finished') return reply(409)
       const fresh = createRun()
       sessions.set(sid, fresh)
-      await fresh.begin(input.provider === 'PostgreSQL' ? 'PostgreSQL' : 'Synthetic')
+      const live = input.provider === 'Qwen' || input.provider === 'QwenChanged'
+      await fresh.begin(input.provider === 'PostgreSQL' ? 'PostgreSQL' : 'Synthetic',
+        live, input.provider === 'QwenChanged')
       return reply(200, { run: fresh.id })
     }
     if (req.url !== '/play/action' || !run) return reply(403)

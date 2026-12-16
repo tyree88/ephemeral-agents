@@ -31,7 +31,7 @@ export class Investigation {
     // Each snapshot is assembled from public fields. Never spread a host response here.
     const event = structuredClone({
       run: this.id, seq: this.events.length + 1, at: Date.now(), kind, alias,
-      phase: this.phase, workers: this.workers, provider: this.provider, mode: this.mode,
+      phase: this.phase, proposed: this.proposed, workers: this.workers, provider: this.provider, mode: this.mode,
       request: details.request, reason: details.reason,
     })
     this.events.push(event)
@@ -55,6 +55,7 @@ export class Investigation {
       const [resource] = discover([{ resource: 'alpha', status: 'unknown' }])
       if (resource !== 'alpha') throw new Error('No proposal')
     }
+    this.proposed = true
     this.phase = 'proposal'
     this.emit('proposed')
     this.timer = setTimeout(() => this.expire(), 600_000)

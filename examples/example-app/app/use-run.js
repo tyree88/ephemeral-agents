@@ -69,5 +69,5 @@ export function useRun() {
     }
   }
   const waiting = run === undefined || (run && !['checkpoint', 'proposed'].includes(latest?.kind))
-  return { events, latest, act, error, busy: busy || waiting || Boolean(error) }
+  return { events, latest, act, error, pending: busy, busy: busy || waiting || Boolean(error) }
 }

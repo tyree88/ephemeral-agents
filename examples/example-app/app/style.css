@@ -111,3 +111,4 @@ dd { margin:0; font-weight:600; text-align:right }
 .source { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:14px; font-weight:600 }
 .source select { color:var(--ink); font:inherit; font-weight:500; background:white; border:1px solid #bacac9; border-radius:8px; padding:8px; max-width:65% }
 .race { margin-top:12px; color:var(--violet); font-weight:600; font-size:14px }
+.hint { font-size:14px; margin-bottom:0 }
