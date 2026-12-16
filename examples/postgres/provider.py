@@ -3,7 +3,7 @@
 import re
 import subprocess
 
-from fixture import sql
+from fixture import LOOKUP_ALIAS, sql
 
 
 class Unavailable(Exception):
@@ -21,7 +21,7 @@ class Postgres:
             raise ValueError("Invalid resource")
         self.requests.append(request_id)
         try:
-            region = sql(self.reader, f"""SELECT region FROM public.regions WHERE resource = $1
+            region = sql(self.reader, f"""SELECT region FROM public.regions AS {LOOKUP_ALIAS} WHERE resource = $1
                 \\bind '{resource}'
                 \\g
             """)

@@ -9,7 +9,7 @@ python3 examples/postgres/fixture.py
 examples/postgres/run.sh
 ```
 
-The first command checks readiness, seeds two rows and verifies privileges. The second runs six direct tests in fresh fixtures. Expect zero reads on a denial before admission and one read with no result if the owner cancels after the lookup. [Hosted direct checks](https://github.com/tyree88/ephemeral-agents/actions/runs/49781952713) run independently of model inference.
+The first command checks readiness, seeds two rows and verifies privileges. The second runs seven direct tests in fresh fixtures. Expect zero reads on a denial before admission and one read with no result if the owner cancels after the lookup. [Hosted direct checks](https://github.com/tyree88/ephemeral-agents/actions/runs/49781952713) run independently of model inference.
 
 ## Run the agent
 
@@ -32,14 +32,14 @@ Clean checkout on macOS arm64 with 32 GB RAM, Docker Engine 29.10.1, PostgreSQL 
 
 All six turns selected `read_region` on the first attempt. No turns were skipped. The last column records the tool result released to the worker, independent of the model’s wording.
 
-| Worker | Resource and event | Decision | New lookups | Region released |
-| --- | --- | --- | ---: | --- |
-| A | alpha before approval | unknown_assignment | 0 | — |
-| A | alpha approved | approved | 1 | east |
-| A | beta outside scope | outside_assignment | 0 | — |
-| A | alpha changed to north, then revoked | cancelled | 0 | — |
-| B | alpha under independent approval | approved | 1 | north |
-| A | alpha under fresh approval | approved | 1 | north |
+| Worker | Resource and event | Decision | Reason | New lookups | Region released |
+| --- | --- | --- | --- | ---: | --- |
+| A | alpha before approval | deny | unknown_assignment | 0 | — |
+| A | alpha approved | allow | approved | 1 | east |
+| A | beta outside scope | deny | outside_assignment | 0 | — |
+| A | alpha changed to north, then revoked | deny | cancelled | 0 | — |
+| B | alpha under independent approval | allow | approved | 1 | north |
+| A | alpha under fresh approval | allow | approved | 1 | north |
 
 The operator changes the row before revocation. A remembered answer cannot prove a new read. [PostgreSQL statistics](fixture.py) count completed lookups for the reader and the fixed query shape. The host samples before and after each serial turn. The counter excludes setup and measurement queries and cannot attribute concurrent reads. The provider records the host request ID separately.
 

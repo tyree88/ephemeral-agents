@@ -9,6 +9,9 @@ from contextlib import ExitStack, contextmanager
 POSTGRES = "postgres:17-alpine@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193"
 
 
+LOOKUP_ALIAS = "ea_region_lookup"
+
+
 def docker(*args, stdin=None, env=None, timeout=30):
     return subprocess.run(
         ["docker", *args], input=stdin, capture_output=True, text=True, check=True,
@@ -31,10 +34,10 @@ class Fixture:
 
     def lookups(self):
         # Count completed reader lookups independently of the tool's request log.
-        return int(self.admin("""
+        return int(self.admin(f"""
             SELECT coalesce(sum(calls),0) FROM pg_stat_statements
             WHERE userid = 'reader'::regrole
-              AND query LIKE 'SELECT region FROM public.regions WHERE resource = %'
+              AND strpos(query, '{LOOKUP_ALIAS}') > 0
         """))
 
     def check(self):

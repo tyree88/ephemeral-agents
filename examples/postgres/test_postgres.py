@@ -1,10 +1,11 @@
 import unittest
 from unittest.mock import patch
 
-from provider import Unavailable
 from contextlib import ExitStack
 
+from demo import invoke_and_reply
 from fixture import docker, fixture
+from provider import Unavailable
 from gateway import Gateway
 
 
@@ -14,11 +15,13 @@ class DatabaseTests(unittest.TestCase):
         stack = ExitStack()
         cls.addClassCleanup(stack.close)
         cls.lab = stack.enter_context(fixture())
-        cls.gateway = Gateway(cls.lab.reader, lambda: cls.now)
-        stack.callback(cls.gateway.host.close)
-        cls.a = cls.gateway.host.start("a")
-        cls.b = cls.gateway.host.start("b")
-        cls.now = 0
+
+    def setUp(self):
+        self.now = 0
+        self.gateway = Gateway(self.lab.reader, lambda: self.now)
+        self.addCleanup(self.gateway.host.close)
+        self.a = self.gateway.host.start("a")
+        self.b = self.gateway.host.start("b")
 
     def read(self, worker, handle, resource="alpha"):
         args = worker.exchange({"resource": resource})
@@ -40,6 +43,7 @@ class DatabaseTests(unittest.TestCase):
             self.gateway.invoke(None, handle, {"resource": "alpha"})
         with self.assertRaises(PermissionError):
             self.gateway.invoke(self.b.channel, handle, {"resource": "alpha", "worker": "a"})
+        self.gateway.host.retire("a")
         peer = self.gateway.host.start("replacement")
         with self.assertRaises(PermissionError):
             self.read(peer, handle)
@@ -73,7 +77,7 @@ class DatabaseTests(unittest.TestCase):
     def test_expiry(self):
         handle = self.gateway.approve("a", "timed")
         before = self.lab.lookups()
-        type(self).now += 300
+        self.now += 300
         with self.assertRaises(PermissionError):
             self.read(self.a, handle)
         self.assertEqual(self.lab.lookups(), before)
@@ -93,6 +97,23 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(self.lab.lookups(), before + 1)
         self.assertEqual(self.gateway.authority.events[-1]["phase"], "release")
 
+    def test_dead_worker_does_not_mask_denial(self):
+        handle = self.gateway.approve("a", "exit")
+        before = self.lab.lookups()
+
+        def exit_after_lookup(resource, request_id):
+            result = self.gateway.provider(resource, request_id)
+            docker("kill", self.a.instance_id)
+            self.a.process.wait(timeout=5)
+            return result
+
+        arguments = self.a.exchange({"resource": "alpha"})
+        with patch.object(self.gateway.tool, "provider", exit_after_lookup):
+            with self.assertRaisesRegex(PermissionError, "Access denied"):
+                invoke_and_reply(self.gateway, self.a, handle, arguments)
+        self.assertEqual(self.lab.lookups(), before + 1)
+        self.assertEqual(self.gateway.authority.events[-1]["reason"], "wrong_recipient")
+
     def test_missing_and_unavailable(self):
         # Stopping a separate fixture cannot disturb another test's counter.
         with fixture() as lab:
@@ -100,6 +121,7 @@ class DatabaseTests(unittest.TestCase):
             self.addCleanup(gateway.host.close)
             worker = gateway.host.start("a")
             handle = gateway.approve("a", "outage")
+
             def lookup():
                 return gateway.invoke(worker.channel, handle, worker.exchange({"resource": "alpha"}))
 

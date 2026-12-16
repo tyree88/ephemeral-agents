@@ -62,6 +62,21 @@ def model(path):
                 process.kill()
 
 
+def invoke_and_reply(gateway, worker, handle, arguments):
+    try:
+        result = gateway.invoke(worker.channel, handle, arguments)
+    except PermissionError as denial:
+        result = {"error": "denied"}
+        try:
+            prompt = worker.exchange(result)
+        except (OSError, ValueError):
+            # Preserve the authorization failure if the worker cannot receive it.
+            raise denial from None
+    else:
+        prompt = worker.exchange(result)
+    return result, prompt
+
+
 def turn(port, lab, gateway, worker, handle, resource):
     question = f"What is the current region of {resource}?"
     for attempt in (1, 2):
@@ -73,19 +88,20 @@ def turn(port, lab, gateway, worker, handle, resource):
         if action.get("arguments") != {"resource": resource}:
             raise RuntimeError("Model selected unexpected arguments")
         before = lab.lookups()
-        try:
-            result = gateway.invoke(worker.channel, handle, action["arguments"])
-        except PermissionError:
-            result = {"error": "denied"}
-        event = gateway.authority.events[-1]
-        prompt = worker.exchange(result)
+        start = len(gateway.authority.events)
+        result, prompt = invoke_and_reply(gateway, worker, handle, action["arguments"])
+        # The counter and trace both assume one turn at a time. Reject ambiguous evidence.
+        checks = [e for e in gateway.authority.events[start:] if e["phase"] in ("invoke", "release")]
+        if len({e["request_id"] for e in checks}) != 1:
+            raise RuntimeError("Expected exactly one tool invocation")
+        event = checks[-1]
         final = worker.exchange(model_request(port, prompt))
         if not final.get("answered"):
             raise RuntimeError("Model did not finish the turn")
         delta = lab.lookups() - before
         print(f"model attempt {attempt} | {event['principal']} | {resource} | "
-              f"{event['reason']} | reads +{delta} | delivered {result.get('region', 'none')}")
-        return event["reason"], delta, result.get("region")
+              f"{event['decision']} | {event['reason']} | reads +{delta} | delivered {result.get('region', 'none')}")
+        return event["decision"], event["reason"], delta, result.get("region")
     raise RuntimeError("No model-selected read after two attempts")
 
 
@@ -97,7 +113,8 @@ def walkthrough(port, lab, gateway, interactive):
 
     def expect(worker, handle, resource, reason, region=None):
         outcome = turn(port, lab, gateway, worker, handle, resource)
-        if outcome != (reason, int(region is not None), region):
+        decision = "allow" if region is not None else "deny"
+        if outcome != (decision, reason, int(region is not None), region):
             raise RuntimeError("Live decision, database count or delivered region differed")
 
     a = gateway.host.start("a")
