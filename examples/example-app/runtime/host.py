@@ -13,6 +13,7 @@ from authorization import Authority, MetadataTool
 from examples.postgres.agent import unique_fields
 from examples.postgres.fixture import fixture
 from storage import MeasuredStorage
+import live
 
 
 def peer(channel):
@@ -40,6 +41,7 @@ class Host:
     def __init__(self, listener, cleanup, postgres=False):
         self.listener = listener
         self.cleanup = cleanup
+        self.port = None
         self.channels = {}
         self.handles = {}
         self.deadlines = {}
@@ -92,18 +94,37 @@ class Host:
         deadline = self.deadlines.setdefault(key, int((time.time() + duration) * 1000))
         return {"approved": True, "deadline": deadline}
 
-    def read(self, alias, key, checkpoint=None):
-        channel = self.channels[alias]
+    @staticmethod
+    def receive(channel):
         with channel.makefile("rb", buffering=0) as stream:
             line = stream.readline(256)
         if not line.endswith(b"\n"):
             raise ValueError
-        request = json.loads(line, object_pairs_hook=unique_fields)
+        return json.loads(line, object_pairs_hook=unique_fields)
+
+    def read(self, alias, key, checkpoint=None):
+        channel = self.channels[alias]
+        self.evidence.pop((alias, key), None)
+        request = self.receive(channel)
+        if self.port:
+            session = live.Session(self.port)
+            if request != {"select": "alpha"}:
+                raise ValueError
+            try:
+                selection = session.select("alpha")
+                if selection != {"resource": "alpha"}:
+                    raise live.ModelError("Invalid or missing tool call")
+            except live.ModelError as error:
+                channel.sendall(b'{"inconclusive":true}\n')
+                return {"reads": 0, "released": False, "inference": live.reason(error)}
+            channel.sendall(json.dumps(selection).encode() + b"\n")
+            request = self.receive(channel)
+            if request != selection:
+                raise ValueError
         if type(request) is not dict or set(request) != {"resource"}:
             raise ValueError
         message = dict(request, handle=self.handles.get(key, ""), action="metadata.read")
         before = len(self.reads)
-        self.evidence.pop((alias, key), None)
         self.interrupt = message["handle"] if checkpoint == "afterSQL" else None
         try:
             result = self.tool.invoke(channel, message)
@@ -116,10 +137,23 @@ class Host:
         reads = (self.storage.reconcile(alias, event["request_id"], admitted) if self.storage
                  else len(self.reads) - before)
         channel.sendall(json.dumps(result).encode() + b"\n")
+        effects = {"reads": reads, "released": "region" in result,
+                   "reason": event["reason"], "request": event["request_id"]}
         if "region" in result:
-            self.evidence[alias, key] = (event["request_id"], result["region"] == "east")
-        return {"reads": reads, "released": "region" in result,
-                "reason": event["reason"], "request": event["request_id"]}
+            expected = result["region"] == "east"
+            if self.port:
+                if self.receive(channel) != {"compare": result["region"]}:
+                    raise ValueError
+                try:
+                    claim = session.compare(result["region"], "east")
+                    if claim != expected:
+                        raise live.ModelError("Unsupported assessment")
+                    channel.sendall(json.dumps({"matchesEast": claim}).encode() + b"\n")
+                except live.ModelError as error:
+                    channel.sendall(b'{"inconclusive":true}\n')
+                    return dict(effects, inference=live.reason(error))
+            self.evidence[alias, key] = (event["request_id"], expected)
+        return effects
 
     def publish(self, alias, key, claim, request):
         evidence = self.evidence.pop((alias, key), None)
@@ -160,7 +194,16 @@ def main(path):
         listener.bind(path)
         listener.listen()
         listener.settimeout(5)
+        port = None
+        if "--live" in sys.argv:
+            port, error = live.start(cleanup)
+            if error:
+                print(json.dumps({"inference": error}), flush=True)
+                return
         host = Host(listener, cleanup, "--postgres" in sys.argv)
+        host.port = port
+        if "--north" in sys.argv:
+            host.storage.lab.admin("UPDATE records SET region='north' WHERE resource='alpha'")
         print(json.dumps({"ready": True, "probe": host.storage.address if host.storage else None}), flush=True)
         for line in sys.stdin:
             try:

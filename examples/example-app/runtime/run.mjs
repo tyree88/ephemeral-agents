@@ -12,6 +12,7 @@ export const actions = {
   delivered: ['finish'],
   expired: ['finish'],
   unavailable: ['finish'],
+  inconclusive: ['finish'],
   failed: ['finish'],
   finished: [],
 }
@@ -37,10 +38,23 @@ export class Investigation {
     for (const listener of this.listeners) listener(event)
   }
 
-  async begin(provider = 'Synthetic') {
+  async begin(provider = 'Synthetic', live = false, north = false) {
     this.provider = provider
-    const [resource] = discover([{ resource: 'alpha', status: 'unknown' }])
-    if (resource !== 'alpha') throw new Error('No proposal')
+    if (live) {
+      this.mode = 'Qwen'
+      this.provider = 'PostgreSQL'
+      try {
+        this.host = await openHost({ postgres: true, live: true, north })
+      } catch (error) {
+        this.phase = error.inference ? 'inconclusive' : 'failed'
+        this.emit(error.inference ? 'inconclusive' : 'failure', undefined, { reason: error.inference })
+        this.emit('checkpoint')
+        return
+      }
+    } else {
+      const [resource] = discover([{ resource: 'alpha', status: 'unknown' }])
+      if (resource !== 'alpha') throw new Error('No proposal')
+    }
     this.phase = 'proposal'
     this.emit('proposed')
     this.timer = setTimeout(() => this.expire(), 600_000)
@@ -83,6 +97,10 @@ export class Investigation {
     const worker = this.workers[alias]
     const result = await this.host.read(alias, this.key(alias), 'alpha', checkpoint)
     this.claims.delete(alias)
+    if (this.mode === 'Qwen') {
+      if (result.request) this.emit('selected', alias, { request: result.request })
+      else return this.inconclusive(alias, result)
+    }
     const admission = { request: result.request, reason: result.reads ? 'approved' : result.reason }
     this.emit(result.reads ? 'allowed' : 'denied', alias, admission)
     if (result.reads) {
@@ -100,11 +118,19 @@ export class Investigation {
     }
     if (result.released) {
       worker.releases++
-      this.claims.set(alias, { claim: result.matchesEast, request: result.request })
       this.emit('released', alias, result)
+      if (result.inference || typeof result.matchesEast !== 'boolean') return this.inconclusive(alias, result)
+      if (this.mode === 'Qwen') this.emit('assessed', alias, { request: result.request })
+      this.claims.set(alias, { claim: result.matchesEast, request: result.request })
     } else if (result.reason !== 'cancelled') {
       throw new Error('Unexpected denial')
     }
+  }
+
+  inconclusive(alias, result) {
+    this.phase = 'inconclusive'
+    this.emit('inconclusive', alias, { request: result.request, reason: result.inference || 'invalid_reply' })
+    throw new Error('Inconclusive model decision')
   }
 
   terminal(alias, state) {
@@ -175,7 +201,7 @@ export class Investigation {
           break
         case 'approve':
           this.emit('approved')
-          this.host = await openHost({ postgres: this.provider === 'PostgreSQL' })
+          this.host ??= await openHost({ postgres: this.provider === 'PostgreSQL' })
           this.claims = new Map()
           for (const alias of ['a', 'b']) await this.launch(alias)
           this.phase = 'ready'
@@ -221,7 +247,7 @@ export class Investigation {
           break
       }
     } catch {
-      if (!['expired', 'unavailable'].includes(this.phase)) {
+      if (!['expired', 'unavailable', 'inconclusive'].includes(this.phase)) {
         this.phase = 'failed'
         this.emit('failure')
       }

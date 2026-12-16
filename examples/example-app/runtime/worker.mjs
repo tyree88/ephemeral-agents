@@ -19,18 +19,22 @@ if (process.argv[3]) {
 const channel = createConnection(process.argv[2])
 await once(channel, 'connect')
 const replies = createInterface({ input: channel })[Symbol.asyncIterator]()
-const regionTool = registerRegionTool(async input => {
+async function exchange(input) {
   channel.write(JSON.stringify(input) + '\n')
   const { value, done } = await replies.next()
   if (done) throw new Error('Tool disconnected')
   return JSON.parse(value)
-})
+}
+const regionTool = registerRegionTool(exchange)
 
 process.once('disconnect', () => channel.destroy())
 channel.once('close', () => process.exit(0))
 process.on('message', async input => {
   try {
-    process.send(await turn(regionTool, input))
+    const selection = input.live ? await exchange({ select: input.resource }) : input
+    if (selection.inconclusive) return process.send(selection)
+    const assess = input.live ? region => exchange({ compare: region }) : undefined
+    process.send(await turn(regionTool, selection, assess))
   } catch {
     // Discard this connection so a late response cannot become the next answer.
     process.exit(1)

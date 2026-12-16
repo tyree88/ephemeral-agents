@@ -10,7 +10,8 @@
     "test": "node --test test/*.test.mjs",
     "guided": "node guided.mjs",
     "browser": "playwright test",
-    "postgres": "node --test test/postgres.mjs && PYTHONPATH=../..:runtime python3 test/attribution.py"
+    "postgres": "node --test test/postgres.mjs && PYTHONPATH=../..:runtime python3 test/attribution.py",
+    "live": "node --test test/live.mjs"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "5.3.1",

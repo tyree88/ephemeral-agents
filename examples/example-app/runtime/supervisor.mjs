@@ -13,7 +13,7 @@ export async function startWorker(socketPath, probe) {
     const controller = new AbortController()
     const abort = () => controller.abort()
     child.once('exit', abort)
-    const timer = setTimeout(abort, 15000)
+    const timer = setTimeout(abort, input?.live ? 70000 : 15000)
     try {
       const message = once(child, 'message', { signal: controller.signal })
       if (input) child.send(input)

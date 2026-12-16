@@ -8,10 +8,14 @@ import { startWorker } from './supervisor.mjs'
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 const hostScript = fileURLToPath(new URL('./host.py', import.meta.url))
 
-export async function openHost({ postgres = false } = {}) {
+export async function openHost({ postgres = false, live = false, north = false } = {}) {
   const dir = await mkdtemp('/tmp/play-')
   const path = dir + '/tool'
-  const host = spawn('python3', ['-u', hostScript, path, ...(postgres ? ['--postgres'] : [])], {
+  const args = ['-u', hostScript, path]
+  if (postgres) args.push('--postgres')
+  if (live) args.push('--live')
+  if (north) args.push('--north')
+  const host = spawn('python3', args, {
     env: { ...process.env, PYTHONPATH: root }, stdio: ['pipe', 'pipe', 'inherit'],
   })
   const exited = once(host, 'exit')
@@ -41,6 +45,7 @@ export async function openHost({ postgres = false } = {}) {
   let setup
   try {
     setup = await response()
+    if (setup.inference) throw Object.assign(new Error('Inference unavailable'), { inference: setup.inference })
     if (!setup.ready) throw new Error('Host startup failed')
   } catch (error) {
     await close()
@@ -63,7 +68,7 @@ export async function openHost({ postgres = false } = {}) {
     async read(alias, key, resource, checkpoint) {
       const worker = workers.get(alias)
       const [claim, effects] = await Promise.all([
-        worker.turn({ resource }), command('read', { alias, key, checkpoint }),
+        worker.turn(live ? { resource, live: true } : { resource }), command('read', { alias, key, checkpoint }),
       ])
       return { ...effects, ...claim }
     },

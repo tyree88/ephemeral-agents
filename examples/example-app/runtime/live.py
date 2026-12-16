@@ -1,0 +1,40 @@
+"""Opt-in local inference. Prompts and model paths stay on the host."""
+
+import hashlib
+import os
+from pathlib import Path
+
+from examples.delegation.planner import propose
+from examples.delegation.reasoning import ModelError, Session
+from examples.postgres.inference import model
+
+WEIGHTS = "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a"
+
+
+def start(cleanup):
+    path = Path(os.getenv("EA_MODEL", Path(__file__).resolve().parents[3] / ".scratch/qwen.gguf"))
+    try:
+        with path.open("rb") as source:
+            if hashlib.file_digest(source, "sha256").hexdigest() != WEIGHTS:
+                return None, "invalid_weights"
+    except OSError:
+        return None, "missing_weights"
+    try:
+        port = cleanup.enter_context(model(str(path)))
+        proposals = propose([dict(resource="alpha", classification="confidential",
+                                  environment="production", status="unknown")], Session(port))
+        if len(proposals) != 1 or proposals[0].resource != "alpha":
+            return None, "no_proposal"
+        return port, None
+    except (OSError, RuntimeError):
+        return None, "model_unavailable"
+    except ModelError as error:
+        return None, reason(error)
+
+
+def reason(error):
+    if isinstance(error.__cause__, TimeoutError) or "Late" in str(error):
+        return "timeout"
+    if "missing tool call" in str(error):
+        return "invalid_selection"
+    return "invalid_reply"
