@@ -1,6 +1,8 @@
 """Task-scoped metadata access. Only the trusted host calls this module."""
 
 import re
+import secrets
+from threading import Lock
 from dataclasses import dataclass
 
 
@@ -24,14 +26,40 @@ class Request:
             raise ValueError("Expected 1 to 300 seconds")
 
 
+@dataclass
+class Assignment:
+    owner: str
+    request: Request
+    deadline: float
+
+
 class Authority:
     def __init__(self, permissions, clock):
         self.permissions = frozenset(permissions)
         self.clock = clock
+        self._lock = Lock()
+        self._assignments = {}
+        self._requests = {}
 
-    def check_owner(self, owner, request):
+    def _check_owner(self, owner, request):
         # This read-only tool returns its finding directly to the calling worker.
         if (owner, request.worker, request.resource) not in self.permissions:
             raise PermissionError("Approval denied")
         if request.recipient != request.worker:
             raise PermissionError("Approval denied")
+
+    def approve(self, owner, **fields):
+        request = Request(**fields)
+        self._check_owner(owner, request)
+        key = (owner, request.request_key)
+        with self._lock:
+            if key in self._requests:
+                handle = self._requests[key]
+                if self._assignments[handle].request != request:
+                    raise ValueError("Request key already used with different inputs")
+                return handle
+
+            handle = secrets.token_urlsafe()
+            self._assignments[handle] = Assignment(owner, request, self.clock() + request.duration)
+            self._requests[key] = handle
+            return handle

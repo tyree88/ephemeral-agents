@@ -56,4 +56,14 @@ class AuthorizationTests(unittest.TestCase):
             (self.owner, {"worker": "other", "recipient": "other"}),
         ]:
             with self.subTest(owner=owner, change=change), self.assertRaises(PermissionError):
-                self.auth.check_owner(owner, Request(**{**EXAMPLE, **change}))
+                self.auth.approve(owner, **{**EXAMPLE, **change})
+
+    def test_owner_scoped_retries(self):
+        first = self.auth.approve(self.owner, **EXAMPLE)
+        self.assertEqual(first, self.auth.approve(self.owner, **EXAMPLE))
+        self.assertNotEqual(first, self.auth.approve("backup", **EXAMPLE))
+        beta = dict(EXAMPLE, resource="beta")
+        with self.assertRaises(ValueError):
+            self.auth.approve(self.owner, **beta)
+        other = self.auth.approve(self.owner, **dict(beta, request_key="second"))
+        self.assertNotEqual(first, other)
