@@ -2,7 +2,7 @@
 
 Before changing a worker, tool or test, find the relevant failure below. Follow the evidence link to see what the check actually proves. Use the ID in the PR review so later contributors can trace the decision.
 
-[Authorization](#local-authorization) · [Release](#reproducibility-and-release) · [Portability](#runtime-portability) · [SPIRE](#optional-spiffespire) · [Checks and maintenance](#checks-and-maintenance)
+[Authorization](#local-authorization) · [Release](#reproducibility-and-release) · [Portability](#runtime-portability) · [SPIRE](#optional-spiffespire) · [PostgreSQL](#postgresql-agent) · [Checks and maintenance](#checks-and-maintenance)
 
 **Resolved** means the observed failure has a fix. **Guarded** marks a failure mode covered by a check. **Local only** limits a result to the trusted host. **Open** identifies a remaining gap. IDs stay stable across milestones.
 
@@ -45,12 +45,23 @@ Before changing a worker, tool or test, find the relevant failure below. Follow 
 | PFL-018 · Guarded | Certificate renewal can be confused with fresh authorization. | Observe a new certificate on the same process. Keep cancellation effective and preserve the original assignment deadline at 300 seconds. | [#51][i51] · [PR #53][p53] | [Real SVID renewal and simulated deadline][renewal] |
 | PFL-019 · Resolved | A replacement test closed a worker manually, then teardown closed it again. | Let the host retire each worker once. Keep unbinding separate so an in-flight denial can still be observed. | [#45][i45] · [#51][i51] · [PR #53][p53] | [Retirement implementation][retire] · [Replacement case][sameid]. No direct close-count assertion. |
 
+## PostgreSQL agent
+
+| ID · status | Failure and cause | What to preserve | Issue · PR | Regression evidence |
+| --- | --- | --- | --- | --- |
+| PFL-020 · Resolved | Repeating the live run failed because the fixed inference port was still in use. | Choose an available loopback port per run and stop only the server launched by the demo. | [#58][i58] · [PR #63][p63] | [Server lifecycle][server]. Manual check — run the live walkthrough twice. |
+| PFL-021 · Guarded | A model can skip a tool call or repeat an old answer. Neither verifies current access. | Require a real tool selection and measure completed lookups. Change the row, revoke A and check that B sees the new value. | [#60][i60] · [PR #63][p63] | [Live assertions][live]. Model required, outside CI. |
+| PFL-022 · Guarded | A denial can hide an unauthorized database read. Counting only host decisions misses it. | Measure the reader’s fixed query independently. Keep a positive control and isolate serial tests. Concurrent calls would invalidate per-turn attribution. | [#55][i55] · [#57][i57] · [PR #63][p63] | [Database deltas][deltas]. Injecting an extra lookup broke four checks. |
+| PFL-023 · Local only | An agent with its own database route could bypass the tool. | Run workers without networking or credentials. Check the database IP from the worker and confirm the tool can read the same fixture. | [#56][i56] · [PR #63][p63] | [Isolation check][isolation]. Docker administrators remain trusted. |
+
 ## Checks and maintenance
 
 Run the relevant checks from the repository root. A workflow or startup check covers only the path it runs.
 
 | Path | Command |
 | --- | --- |
+| PostgreSQL direct checks | `examples/postgres/run.sh` |
+| Live model | [Setup](examples/postgres/README.md#run-the-agent), then `examples/postgres/demo.sh --auto` |
 | Offline and host binding | `python3 -m unittest discover -s tests -v` |
 | Docker | `python3 -m unittest discover -s tests -p docker_suite.py -v` |
 | SPIRE registration only | `./lab/run.sh health` |
@@ -104,3 +115,13 @@ Update an existing row when a failure recurs. For a new cause, assign the next u
 [peers]: https://github.com/tyree88/ephemeral-agents/blob/defdb40e8ae715e5e360c5a3cab1ca134ff1f338/lab/identity_cases.py#L8-L28
 [ambiguous]: https://github.com/tyree88/ephemeral-agents/blob/defdb40e8ae715e5e360c5a3cab1ca134ff1f338/tests/test_binding.py#L23-L40
 [retire]: https://github.com/tyree88/ephemeral-agents/blob/defdb40e8ae715e5e360c5a3cab1ca134ff1f338/tests/scenario.py#L120-L129
+[i55]: https://github.com/tyree88/ephemeral-agents/issues/55
+[i56]: https://github.com/tyree88/ephemeral-agents/issues/56
+[i57]: https://github.com/tyree88/ephemeral-agents/issues/57
+[i58]: https://github.com/tyree88/ephemeral-agents/issues/58
+[i60]: https://github.com/tyree88/ephemeral-agents/issues/60
+[p63]: https://github.com/tyree88/ephemeral-agents/pull/63
+[server]: https://github.com/tyree88/ephemeral-agents/blob/697894c2649f107bd5c97b566d9c7a6548c39980/examples/postgres/demo.py#L33-L62
+[live]: https://github.com/tyree88/ephemeral-agents/blob/697894c2649f107bd5c97b566d9c7a6548c39980/examples/postgres/demo.py#L65-L118
+[deltas]: https://github.com/tyree88/ephemeral-agents/blob/697894c2649f107bd5c97b566d9c7a6548c39980/examples/postgres/test_postgres.py#L49-L72
+[isolation]: https://github.com/tyree88/ephemeral-agents/blob/697894c2649f107bd5c97b566d9c7a6548c39980/examples/postgres/test_postgres.py#L27-L33

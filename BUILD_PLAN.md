@@ -10,7 +10,8 @@
 2. **Local release.** A7–A12 and P2–P3. Exercise the protected tool directly using independently authenticated clients. Require T1–T9 before marking the release complete. P4 governs public distribution.
 3. **Portability.** R1–R2. Reuse the suite with another identity source and launcher. Report only environments exercised.
 4. **Optional SPIFFE/SPIRE.** S1–S8 exercise workload identity on a single trusted host.
-5. **Optional examples.** B covers A2A commissioning, C covers a draft-based token exchange and G covers GKE. Pick each independently. No example gates the local release.
+5. **PostgreSQL integration.** PG1–PG9 connect an isolated local agent to the protected tool. SPIRE remains optional.
+6. **Optional examples.** B covers A2A commissioning, C covers a draft-based token exchange and G covers GKE. Pick each independently. No example gates the local release.
 
 ## Task map
 
@@ -65,6 +66,22 @@ Use the [parent issue](https://github.com/tyree88/ephemeral-agents/issues/1) for
 | [#50](https://github.com/tyree88/ephemeral-agents/issues/50) | S6 | S5 | Replay shared cases against SPIRE |
 | [#51](https://github.com/tyree88/ephemeral-agents/issues/51) | S7 | S6 | Verify renewal, cancellation and replacement |
 | [#52](https://github.com/tyree88/ephemeral-agents/issues/52) | S8 | S7 | Record evidence, pitfalls and the architecture diagram |
+
+### PG · Integrate a real agent with PostgreSQL
+
+[Quickstart and evidence](examples/postgres/README.md) · [PR #63](https://github.com/tyree88/ephemeral-agents/pull/63)
+
+| Issue | ID | Depends | Change |
+| --- | --- | --- | --- |
+| [#54](https://github.com/tyree88/ephemeral-agents/issues/54) | PG1 | — | Start and tear down isolated PostgreSQL |
+| [#55](https://github.com/tyree88/ephemeral-agents/issues/55) | PG2 | PG1 | Read one region through the restricted view |
+| [#56](https://github.com/tyree88/ephemeral-agents/issues/56) | PG3 | PG2 | Separate worker and database access |
+| [#57](https://github.com/tyree88/ephemeral-agents/issues/57) | PG4 | PG3 | Verify enforcement with direct calls |
+| [#58](https://github.com/tyree88/ephemeral-agents/issues/58) | PG5 | PG4 | Run model-selected tool calls |
+| [#59](https://github.com/tyree88/ephemeral-agents/issues/59) | PG6 | PG5 | Demonstrate operator approval and cancellation |
+| [#60](https://github.com/tyree88/ephemeral-agents/issues/60) | PG7 | PG6 | Verify a changed row after revocation |
+| [#61](https://github.com/tyree88/ephemeral-agents/issues/61) | PG8 | PG4 | Run deterministic CI without inference |
+| [#62](https://github.com/tyree88/ephemeral-agents/issues/62) | PG9 | PG7, PG8 | Reproduce the developer quickstart |
 
 ### B · Create specialists dynamically over A2A
 
