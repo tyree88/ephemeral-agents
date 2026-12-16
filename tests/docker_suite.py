@@ -75,17 +75,4 @@ class DockerAuthorizationTests(AuthorizationCases, unittest.TestCase):
         return DockerWorker()
 
     def test_worker_exit_during_read_preserves_denial(self):
-        worker = self.host.worker(self.a)
-
-        def stop_during_read(resource, request_id):
-            metadata = self.lab.metadata(resource, request_id)
-            docker("kill", worker.instance_id)
-            worker.process.wait(timeout=5)
-            return metadata
-
-        self.tool.provider = stop_during_read
-        with self.assertRaises(PermissionError):
-            self.read(self.approval())
-        self.assertEqual(len(self.lab.calls), 1)
-        self.assertEqual(self.auth.events[-1]["phase"], "release")
-        self.assertEqual(self.auth.events[-1]["reason"], "wrong_recipient")
+        self.assert_exit_denied(lambda worker: docker("kill", worker.instance_id))

@@ -1,14 +1,14 @@
 import ssl
 import unittest
 
-from peer import Peer, matches
+from peer import Peer, WORKLOADS, matches
 
 
 class IdentityTests(unittest.TestCase):
     def test_distinct_workloads(self):
-        a = Peer(10001)
+        a = Peer(WORKLOADS["worker-a"], expected="worker-a")
         self.addCleanup(a.close)
-        b = Peer(10002)
+        b = Peer(WORKLOADS["worker-b"], expected="worker-b")
         self.addCleanup(b.close)
         self.assertTrue(a.proves(a.channel))
         self.assertTrue(b.proves(b.channel))
@@ -17,12 +17,12 @@ class IdentityTests(unittest.TestCase):
 
     def test_unexpected_identity(self):
         with self.assertRaises(PermissionError):
-            Peer(10002, expected="worker-a")
+            Peer(WORKLOADS["worker-b"], expected="worker-a")
 
     def test_missing_certificate(self):
         with self.assertRaises(ssl.SSLError):
-            Peer(10001, present=False)
+            Peer(WORKLOADS["worker-a"], expected="worker-a", present=False)
 
     def test_untrusted_issuer(self):
         with self.assertRaises(ssl.SSLCertVerificationError):
-            Peer(10001, trust=False)
+            Peer(WORKLOADS["worker-a"], expected="worker-a", trust=False)

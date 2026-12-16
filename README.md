@@ -83,7 +83,7 @@ To try another launcher, reuse [AuthorizationCases](tests/test_authorization.py)
 ### Pitfalls across runtimes
 
 - **A container ID alone proves too little.** The host attaches to the container it created and checks its running state on each decision. This costs an extra Docker inspection per check and assumes a trusted daemon. The containers have no network or Docker socket. This exercise leaves the policy on the same host.
-- **A denial can get lost during delivery.** When we stopped a container mid-read, sending a denial down its closed stream raised `BrokenPipeError`. The Docker adapter now relays only authorized results. The [exit test](tests/docker_suite.py#L77-L91) checks that the host still sees the denial.
+- **A denial can get lost during delivery.** When we stopped a container mid-read, sending a denial down its closed stream raised `BrokenPipeError`. The Docker adapter now relays only authorized results. The [exit test](tests/docker_suite.py#L77-L78) checks that the host still sees the denial.
 - **A mock can skip the behavior under test.** The recipient test now removes the active binding during a read. Both adapters have to verify the channel again before release. Outages remain simulated.
 
 ### Integrating an existing agent

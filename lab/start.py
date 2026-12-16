@@ -6,6 +6,8 @@ import sys
 import time
 from pathlib import Path
 
+from peer import WORKLOADS
+
 
 def server(*args):
     return subprocess.check_output(["spire-server", *args], text=True, timeout=10)
@@ -37,7 +39,7 @@ def start():
     token.unlink(missing_ok=True)
     [record] = json.loads(server("agent", "list", "-output", "json"))["agents"]
     node = "spiffe://lab.test" + record["id"]["path"]
-    for uid, name in [(0, "tool"), (10001, "worker-a"), (10002, "worker-b")]:
+    for name, uid in WORKLOADS.items():
         server("entry", "create", "-parentID", node, "-selector", f"unix:uid:{uid}",
                "-spiffeID", f"spiffe://lab.test/{name}", "-x509SVIDTTL", "30")
     ready(agent, ["spire-agent", "api", "fetch", "x509", "-output", "json"])

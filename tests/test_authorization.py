@@ -260,6 +260,22 @@ class AuthorizationCases:
         self.assertEqual(len(self.lab.calls), 1)
         self.assertEqual(self.auth.events[-1]["reason"], "expired")
 
+    def assert_exit_denied(self, stop):
+        worker = self.host.worker(self.a)
+
+        def exit_before_release(resource, request_id):
+            metadata = self.lab.metadata(resource, request_id)
+            stop(worker)
+            worker.process.wait(timeout=5)
+            return metadata
+
+        self.tool.provider = exit_before_release
+        with self.assertRaises(PermissionError):
+            self.read(self.approval())
+        self.assertEqual(len(self.lab.calls), 1)
+        self.assertEqual(self.auth.events[-1]["phase"], "release")
+        self.assertEqual(self.auth.events[-1]["reason"], "wrong_recipient")
+
     def test_recipient_is_reverified(self):
         def changed_binding(resource, request_id):
             self.host.unbind(self.a)

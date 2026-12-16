@@ -10,6 +10,9 @@ import time
 from pathlib import Path
 
 
+WORKLOADS = {"tool": 0, "worker-a": 10001, "worker-b": 10002}
+
+
 def context(server=False, *, present=True, trust=True):
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER if server else ssl.PROTOCOL_TLS_CLIENT)
     if not server:
@@ -53,8 +56,8 @@ def relay(control, present):
 
 
 class Peer:
-    def __init__(self, uid, *, expected=None, present=True, trust=True):
-        self.role = expected or {10001: "worker-a", 10002: "worker-b"}[uid]
+    def __init__(self, uid, *, expected, present=True, trust=True):
+        self.role = expected
         self.control, child = socket.socketpair(type=socket.SOCK_SEQPACKET)
         self.control.settimeout(10)
         self.channel = None
