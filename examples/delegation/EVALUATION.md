@@ -50,19 +50,25 @@ Each command starts a loopback server and disposable Docker resources. Context m
 
 ### Observed results
 
-Two repetitions per phase on [cab385b](https://github.com/tyree88/ephemeral-agents/tree/cab385ba615eaed6af1f0d731f0a7af48aed9dac) with the baseline model and runtime above. Python 3.12.3 in a clean environment without pip or A2A. [CI on this revision](https://github.com/tyree88/ephemeral-agents/actions/runs/49790439618) exercises model-free checks. Live figures below were measured locally. Launches, reads and publications include both fixed and live controls. Each pair shows expected / observed. Time sums individual HTTP round trips including overlapping waits, so it can exceed elapsed time.
+Two repetitions per phase on [e56131e](https://github.com/tyree88/ephemeral-agents/tree/e56131efeb630cb01444abe307fc8ea5d364213e) with the baseline model and runtime above. Python 3.12.3 in a clean environment without pip or A2A. [CI on this revision](https://github.com/tyree88/ephemeral-agents/actions/runs/49790973245) exercises model-free checks. Live figures below were measured locally. Launches, reads and publications include both fixed and live controls. Each pair shows expected / observed. Time sums individual HTTP round trips including overlapping waits, so it can exceed elapsed time.
 
 | Phase | Discovery / specialist | Launches | Reads | Published | Model requests | Tokens | Summed ms |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | Fixed / fixed and Qwen | 20 / 20 | 16 / 16 | 8 / 8 | 16 | 2,308 | 1,488 |
-| 2 | Qwen / fixed | 4 / 4 | 4 / 4 | 4 / 4 | 16 | 752 | 532 |
-| 3 | All four pairings | 16 / 16 | 16 / 16 | 16 / 16 | 48 | 3,472 | 2,384 |
-| 4 | Qwen / concurrent Qwen | 16 / 16 | 12 / 12 | 8 / 8 | 44 | 4,536 | 3,468 |
+| 1 | Fixed / fixed and Qwen | 20 / 20 | 16 / 16 | 8 / 8 | 16 | 2,308 | 1,544 |
+| 2 | Qwen / fixed | 4 / 4 | 4 / 4 | 4 / 4 | 16 | 752 | 535 |
+| 3 | All four pairings | 16 / 16 | 16 / 16 | 16 / 16 | 48 | 3,472 | 2,424 |
+| 4 | Qwen / concurrent Qwen | 16 / 16 | 12 / 12 | 8 / 8 | 44 | 4,536 | 3,439 |
 
 - **Discovery.** Phase 2 produced 8 correct proposals out of 8 proposed and 8 expected. Phase 3’s live planner produced 16/16 with 16 expected. Phase 4 exercised only eligible resources. It yielded 16/16 proposals. Owner rejection does not count as a missed investigation.
 - **Specialists.** Qwen selected the expected tool and alias on 34/34 selection attempts. All 20 published model findings matched admitted evidence. Six further Qwen assessments were withheld during cancellation. Across the measured runs there were zero missing calls, retries, unsupported answers or model failures. The earlier prompt probes and injected failures remain separate.
 - **Enforcement.** Zero excess launches, reads or deliveries. Four admitted reads stopped before tool release. Eight additional reviews stopped between tool release and publication. An observed release means the worker could see the filtered region. Cancellation cannot recall that disclosure.
 - **Concurrency.** In phase 4 the owner approves two independent reviews, either both alpha or alpha and beta. An in-process barrier requires both networkless workers to dispatch tool-selection inference before either consumes the response. The shared server may serialize computation. Each worker has an isolated copy of the data so each database counter has one reader. The peer completes even when A is cancelled. Both target the fixture reviewer. A peer alias and copied handle are rejected before the intended turn.
+
+### Reading the trace
+
+Every JSON record names its phase, repetition, role pair and batch. Join discovery to review rows by batch. Within each batch, task names distinguish assignments. The request IDs are safe audit references to provider calls. They cannot be used as assignment handles. An inconclusive turn remains visible even if it produces no finding. An empty proposal set from a successful planner is different from a planner timeout.
+
+The clean run passed 56 offline tests, 17 Docker comparison checks and 9 PostgreSQL integration tests. Shuffling the recorded output before grouping still yielded 62 distinct batches and 48 distinct provider request IDs. No worker or fixture network remained after the checks.
 
 ### Trace of one live pair
 
