@@ -46,10 +46,11 @@ export async function openHost() {
   }
   return {
     command, close,
-    async start(alias) {
+    async start(alias, onStart) {
       if (workers.has(alias)) throw new Error('Alias already used')
       const worker = await startWorker(path)
       workers.set(alias, worker)
+      onStart?.()
       const binding = await command('bind', { alias, pid: worker.pid })
       if (!binding.bound) {
         await worker.stop()

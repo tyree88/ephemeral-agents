@@ -1,0 +1,43 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import { playground } from '../runtime/api.mjs'
+
+test('local owner commands stay within one run and replay has no side effects', async t => {
+  const server = createServer()
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = 'http://127.0.0.1:' + server.address().port
+  const api = playground(origin)
+  server.on('request', api.handle)
+  t.after(async () => {
+    server.closeAllConnections()
+    server.close()
+    await api.close()
+  })
+  const send = (path, cookie = '', body = {}, source = origin) => fetch(origin + '/play/' + path, {
+    method: 'POST', headers: { cookie, origin: source, 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  assert.equal((await send('start', '', { run: null })).status, 403)
+  const login = async () => (await send('session')).headers.get('set-cookie').split(';')[0]
+  const first = await login()
+  const second = await login()
+  const start = async cookie => (await (await send('start', cookie, { run: null })).json()).run
+  const run = await start(first)
+  assert.notEqual(run, await start(second))
+  const action = { run, seq: 1, action: 'deny', prompt: 'secret-sentinel' }
+  assert.equal((await send('action', first, action, 'https://another.example')).status, 403)
+  assert.equal((await send('action', second, action)).status, 409)
+  const events = cookie => fetch(origin + '/play/events/' + run, { headers: { cookie } })
+  assert.equal((await events(second)).status, 403)
+  const interrupted = await events(first)
+  await interrupted.body.cancel()
+  assert.equal((await send('action', first, action)).status, 200)
+  assert.equal((await send('action', first, action)).status, 409)
+  const trace = await (await events(first)).text()
+  assert.equal(trace, await (await events(first)).text())
+  assert.doesNotMatch(trace, /secret-sentinel|prompt|handle|credential|started/)
+  assert.equal(trace.match(/"kind":"declined"/g).length, 1)
+})

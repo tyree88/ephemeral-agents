@@ -1,0 +1,110 @@
+:root { --ink:#142e34; --pale:#f4f8f7; --muted:#51666b; --line:#d8e2df; --green:#087760; --violet:#6045cb; }
+* { box-sizing:border-box }
+body { margin:0; background:#f7f9f9; color:var(--ink); font:16px 'DM Sans Variable',sans-serif }
+button { font:inherit; border:0; cursor:pointer; color:inherit; padding:0; background:none; display:flex; align-items:center; justify-content:center; gap:8px }
+button:focus-visible,summary:focus-visible { outline:3px solid var(--violet); outline-offset:3px }
+button:disabled { cursor:wait; opacity:.65 }
+button:hover:not(:disabled) { color:var(--violet) }
+header { background:white; border-bottom:1px solid var(--line) }
+.bar,main { max-width:1320px; margin:auto; padding:0 4vw }
+.bar,.heading,.statbar,.foot,h3,.actions,.worker,.badge,.zoom { display:flex; align-items:center }
+.bar { height:69px; font-weight:750; letter-spacing:-.6px; font-size:19px; gap:10px }
+.brand { display:grid; place-items:center; background:var(--ink); color:#79ebc3; border-radius:10px; width:34px; height:34px }
+.slash { font-weight:400; color:#a5b5b0 }
+.sub,.help { color:var(--muted); font-weight:500 }
+.help { margin-left:auto; font-size:14px }
+.heading { margin:33px 0 23px; gap:18px; flex-wrap:wrap }
+h1,h2,h3,p { margin:0 }
+h1 { font-size:clamp(27px,3vw,40px); letter-spacing:-1.7px; font-weight:680 }
+h2 { font-size:26px; line-height:1.14; letter-spacing:-.9px }
+h3 { font-size:17px; letter-spacing:-.35px; gap:8px }
+.badge { background:#ebe8ff; color:#5439bd; padding:7px 12px; gap:7px; border-radius:20px; font-size:14px; font-weight:600 }
+.workspace { display:grid; grid-template-columns:minmax(0,1.75fr) minmax(380px,1fr); margin-bottom:32px; border:1px solid #cedbd8; border-radius:19px; overflow:hidden; background:white; box-shadow:0 5px 22px #152d3306 }
+.graph { display:flex; flex-direction:column; min-width:0; border-right:1px solid var(--line) }
+.statbar { gap:19px; padding:18px 24px; border-bottom:1px solid var(--line) }
+.statbar h3 { margin-right:auto }
+.statbar span,.foot { color:var(--muted); font-size:14px }
+.statbar b { color:var(--ink); padding-left:3px }
+.canvas { position:relative; flex:1; min-height:clamp(496px,62vh,680px); background:#f0f7f5 }
+.canvas .react-flow { position:absolute; inset:0 }
+.canvas .react-flow__handle { width:8px; height:8px; border:2px solid white; background:#658881 }
+.canvas .lead + .react-flow__handle,.canvas .mapNode + .react-flow__handle { pointer-events:none }
+.canvas .react-flow__node:has(.lead) .react-flow__handle-top,.canvas .db + .react-flow__handle { visibility:hidden }
+.mapNode { width:198px; min-height:76px; padding:12px 14px; gap:11px; text-align:left; justify-content:flex-start; border:1.5px solid #acc5be; border-radius:16px; background:white; box-shadow:0 3px 0 #c9dcd6 }
+.mapNode:hover,.mapNode:focus-visible { border-color:var(--violet) }
+.mapNode strong,.mapNode small { display:block }
+.mapNode strong { font-size:17px; letter-spacing:-.3px }
+.mapNode small { font-size:13px; margin-top:3px; color:var(--muted) }
+.mapNode.lead { border-color:#ad9fea; box-shadow:0 3px 0 #d1caf3 }
+.mapNode.muted { border-style:dashed; box-shadow:none }
+.mapNode.tool { background:var(--ink); color:white; border-color:var(--ink); box-shadow:0 3px 0 #71958b; padding-left:18px; gap:14px }
+.mapNode.tool:hover,.mapNode.tool svg { color:#7aebc1 }
+.mapNode.tool small { font:12px 'IBM Plex Mono',monospace; color:#cae9e1 }
+.mapNode.db { justify-content:center; width:162px; margin-inline:18px; min-height:62px }
+.mapNode.db svg { color:var(--green) }
+.zoom { position:absolute; left:16px; bottom:14px; background:white; border:1px solid var(--line); border-radius:9px; z-index:4 }
+.zoom button { width:35px; height:35px }
+.foot { padding:12px 22px; gap:8px; border-top:1px solid var(--line) }
+.dot,.marker { width:8px; height:8px; border-radius:100%; background:#12876b }
+aside { display:flex; flex-direction:column; min-width:0 }
+.guide,.history { padding:27px }
+.guide { border-bottom:1px solid var(--line) }
+p { line-height:1.54; margin:13px 0 17px; color:var(--muted) }
+.actions { flex-wrap:wrap; gap:9px; margin-top:20px }
+.actions button { font-size:15px; font-weight:650; padding:12px 13px; border-radius:10px }
+.actions .primary { color:white; background:var(--violet); padding-inline:18px }
+.actions .primary:hover:not(:disabled) { color:white; background:#4730ae }
+.history { flex:1; display:flex; flex-direction:column; gap:14px }
+.log { flex:1 1 185px; height:0; overflow:auto; scrollbar-width:thin; min-height:160px }
+.log p { margin:0; font-size:15px; max-width:32ch }
+summary { display:grid; align-items:center; cursor:pointer; gap:8px; grid-template-columns:8px 1fr auto auto; border-bottom:1px solid #ecf0ef; font-size:14px; padding:11px 0 }
+summary::-webkit-details-marker { display:none }
+time,pre { font:12px 'IBM Plex Mono',monospace; color:var(--muted) }
+pre { padding:12px; border-radius:10px; background:var(--pale); white-space:pre-wrap; overflow-wrap:anywhere }
+.revoked,.denied,.withheld,.failure { background:#be475b }
+.worker { width:100%; border-top:1px solid var(--line); padding:8px 0; font-size:14px }
+.worker svg { width:32px; height:32px }
+.worker span { margin-left:auto; color:var(--muted) }
+dialog { border:0; width:min(420px,92vw); padding:30px; border-radius:20px; color:var(--ink) }
+dialog::backdrop { background:#112a3380 }
+.close { float:right; padding:4px }
+dl div { display:flex; justify-content:space-between; gap:12px; padding:10px 0; border-top:1px solid var(--line); font-size:14px }
+dd { margin:0; font-weight:600; text-align:right }
+[role=alert] { color:#a62b42 }
+@media(max-width:960px) {
+  .bar,main { padding:0 3vw }
+  .workspace { grid-template-columns:minmax(0,1fr) 350px }
+  .statbar { padding-inline:14px; gap:10px }
+  .guide,.history { padding:20px }
+}
+@media(max-width:800px) {
+  .workspace { display:flex; flex-direction:column }
+  .graph { border-right:0; border-bottom:1px solid var(--line) }
+  .canvas { min-height:clamp(340px,90vw,485px) }
+  .statbar { padding-block:12px }
+  .foot { padding:8px 14px }
+  .heading { margin:20px 0 16px; gap:10px }
+  .bar { height:58px; font-size:16px; gap:6px }
+  .badge,.statbar span,.foot,.help { font-size:12px }
+  .help { gap:4px }
+  .brand { width:28px; height:28px }
+  .guide { padding:17px }
+  h2 { font-size:22px }
+  p { font-size:15px; margin:9px 0 }
+  .actions { margin-top:14px }
+  .actions button { font-size:14px; padding:11px 9px }
+  .history { max-height:370px }
+  .log { flex-basis:270px }
+  .zoom { left:7px; bottom:7px }
+  .statbar h3 { font-size:15px }
+}
+@media(max-width:480px) {
+  .slash,.sub { display:none }
+  .heading { justify-content:space-between }
+  .badge { padding:6px 8px; gap:4px }
+  h1 { font-size:23px; letter-spacing:-1px }
+  .statbar { gap:8px }
+}
+@media(prefers-reduced-motion:reduce) { * { animation:none!important; transition:none!important } }
+.mapNode { pointer-events:auto }
+@media(max-width:800px) { .canvas { flex:none; height:clamp(340px,90vw,485px) } }

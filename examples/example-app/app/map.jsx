@@ -1,0 +1,88 @@
+import { useEffect, useRef, useState } from 'react'
+import { Background, Handle, Position, ReactFlow, ReactFlowProvider, useReactFlow } from '@xyflow/react'
+import { Database, ShieldCheck, ZoomIn, ZoomOut, Scan } from 'lucide-react'
+
+export function Agent({ id }) {
+  const lead = id === 'lead'
+  return <svg aria-hidden="true" width="46" height="46" viewBox="0 0 48 48" fill="none">
+    <g stroke="#193137" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round">
+      <path d="M24 13V7" /><circle cx="24" cy="6" r="3" fill="#fff" />
+      <rect x="3" y="23" rx="3" width="42" height="9" fill="#193137" />
+      <path d="M9 20q0-7 7-7h16q7 0 7 7v13q0 6-6 6H15q-6 0-6-6Z" fill={lead ? '#b9a7ff' : id === 'a' ? '#ffbe70' : '#67dfc1'} />
+      <rect x="14" y="19" width="20" height="12" rx="6" fill="#193137"/>
+      <path d="M20 24v2m8-2v2" stroke="#fff" strokeWidth="3"/>
+      {lead ? <path d="M21 35h6"/> : <path d="M19 40v3m10-3v3"/>}
+    </g>
+  </svg>
+}
+
+function MapNode({ data }) {
+  const { id, title, subtitle, muted, choose } = data
+  return <>
+    <Handle type="target" position={Position.Top} />
+    <button className={'mapNode ' + id + (muted ? ' muted' : '')} onClick={() => choose(id)}>
+      {id === 'tool' ? <ShieldCheck size={28}/> : id === 'db' ? <Database size={26}/> : <Agent id={id}/>}
+      <span><strong>{title}</strong><small>{subtitle}</small></span>
+    </button>
+    <Handle type="source" position={Position.Bottom} />
+  </>
+}
+const nodeTypes = { role: MapNode }
+const fit = { padding: '22px', maxZoom: 1.18 }
+
+function Canvas({ event, choose, narrow }) {
+  const workers = event?.workers || {}
+  const { fitView, zoomIn, zoomOut } = useReactFlow()
+  const gap = narrow ? 110 : 151
+  const node = (id, title, subtitle, x, y, muted = false) => ({
+    id, type: 'role', width: 198, height: id === 'db' ? 66 : 76, position: { x, y }, data: { id, title, subtitle, muted, choose },
+  })
+  const nodes = [
+    node('lead', 'Discovery', event ? 'Proposed alpha' : 'Inventory check', 0, 0),
+    ...['a', 'b'].map((id, i) => {
+      const w = workers[id]
+      const label = w ? (w.execution === 'Running' ? w.permission : w.execution) : 'Not started'
+      return node(id, 'Agent ' + id.toUpperCase(), label, i ? gap : -gap, 139, !w)
+    }),
+    node('tool', 'Protected tool', 'metadata.read', 0, 282),
+    node('db', event?.provider === 'PostgreSQL' ? 'PostgreSQL' : 'Storage', 'alpha', 0, 403),
+  ]
+  const edges = ['lead:a', 'lead:b', 'a:tool', 'b:tool', 'tool:db'].map(id => {
+    const [source, target] = id.split(':')
+    const active = source === 'lead' ? workers[target] : source === 'tool'
+      ? Object.values(workers).some(w => w.reads) : workers[source]?.reads
+    return { id, source, target, type: 'smoothstep', style: {
+      stroke: active ? '#197c69' : '#8faba8', strokeDasharray: active ? '' : '5 5', strokeWidth: 2,
+    } }
+  })
+  return <>
+    <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView fitViewOptions={fit}
+      nodesDraggable={false} nodesConnectable={false} elementsSelectable={false}
+      zoomOnScroll={false} preventScrolling={false} panOnDrag={!narrow} minZoom={0.35}>
+      <Background color="#bcd2cd" gap={19} size={1.25}/>
+    </ReactFlow>
+    <div className="zoom">
+      <button aria-label="Zoom out" onClick={() => zoomOut()}><ZoomOut size={17}/></button>
+      <button aria-label="Fit map" onClick={() => fitView(fit)}><Scan size={17}/></button>
+      <button aria-label="Zoom in" onClick={() => zoomIn()}><ZoomIn size={17}/></button>
+    </div>
+  </>
+}
+
+export default function Map(props) {
+  const wrapper = useRef(null)
+  const [size, setSize] = useState(null)
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect
+      setSize({ width, height })
+    })
+    observer.observe(wrapper.current)
+    return () => observer.disconnect()
+  }, [])
+  return <div ref={wrapper} className="canvas">
+    {size && <ReactFlowProvider key={size.width + ':' + size.height}>
+      <Canvas {...props} narrow={size.width < 510}/>
+    </ReactFlowProvider>}
+  </div>
+}

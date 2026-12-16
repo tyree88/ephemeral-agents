@@ -31,6 +31,7 @@ class Host:
         self.cleanup = cleanup
         self.channels = {}
         self.handles = {}
+        self.deadlines = {}
         self.evidence = {}
         self.reads = []
         self.permissions = {("owner", alias, resource) for alias in ("a", "b", "c")
@@ -66,7 +67,8 @@ class Host:
                                         resource=resource, recipient=alias, duration=duration,
                                         request_key=key)
         self.handles[key] = handle
-        return {"approved": True}
+        deadline = self.deadlines.setdefault(key, int((time.time() + duration) * 1000))
+        return {"approved": True, "deadline": deadline}
 
     def read(self, alias, key):
         channel = self.channels[alias]
