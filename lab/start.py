@@ -51,3 +51,5 @@ if __name__ == "__main__":
     if denied.returncode == 0 or b"PermissionDenied" not in denied.stderr:
         raise RuntimeError("Unregistered UID did not receive the expected denial")
     print("Unregistered UID denied")
+    if sys.argv[1:] != ["health"]:
+        subprocess.run([sys.executable, "-m", "unittest", "-v", "identity_cases"], check=True)
