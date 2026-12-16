@@ -1,0 +1,73 @@
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { createInterface } from 'node:readline'
+import { fileURLToPath } from 'node:url'
+import { startWorker } from './supervisor.mjs'
+
+const root = fileURLToPath(new URL('../../../', import.meta.url))
+const hostScript = fileURLToPath(new URL('./host.py', import.meta.url))
+
+export async function openHost() {
+  const dir = await mkdtemp('/tmp/play-')
+  const path = dir + '/tool'
+  const host = spawn('python3', ['-u', hostScript, path], {
+    env: { ...process.env, PYTHONPATH: root }, stdio: ['pipe', 'pipe', 'inherit'],
+  })
+  const exited = once(host, 'exit')
+  const lines = createInterface({ input: host.stdout })[Symbol.asyncIterator]()
+  const workers = new Map()
+  async function response() {
+    const { value, done } = await lines.next()
+    if (done) throw new Error('Tool host disconnected')
+    return JSON.parse(value)
+  }
+  // The trusted supervisor serializes control commands. Workers only see the socket.
+  let queue = Promise.resolve()
+  function command(op, params) {
+    const next = queue.then(async () => {
+      host.stdin.write(JSON.stringify({ op, ...params }) + '\n')
+      return response()
+    })
+    queue = next
+    return next
+  }
+  async function close() {
+    host.stdin.end()
+    await Promise.all([...workers.values()].map(worker => worker.stop()))
+    await exited
+    await rm(dir, { recursive: true, force: true })
+  }
+  try {
+    if (!(await response()).ready) throw new Error('Host startup failed')
+  } catch (error) {
+    await close()
+    throw error
+  }
+  return {
+    command, close,
+    async start(alias) {
+      if (workers.has(alias)) throw new Error('Alias already used')
+      const worker = await startWorker(path)
+      workers.set(alias, worker)
+      const binding = await command('bind', { alias, pid: worker.pid })
+      if (!binding.bound) {
+        await worker.stop()
+        throw new Error('Unverified worker')
+      }
+      return worker.pid
+    },
+    async read(alias, key, resource) {
+      const worker = workers.get(alias)
+      const [claim, effects] = await Promise.all([
+        worker.turn({ resource }), command('read', { alias, key }),
+      ])
+      return { ...effects, ...claim }
+    },
+    async stop(alias) {
+      const [code] = await workers.get(alias).stop()
+      await command('retire', { alias })
+      return code
+    },
+  }
+}
