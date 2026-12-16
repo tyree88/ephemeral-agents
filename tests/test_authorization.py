@@ -15,7 +15,6 @@ EXAMPLE = json.loads(Path(__file__).with_name("approval.example.json").read_text
 class AuthorizationCases:
     """Supply a host-side launcher and run the same assertions on each runtime."""
 
-
     def test_provider_itself_allows_both_buckets(self):
         lab = Scenario()
         for bucket in ("alpha", "beta"):
@@ -210,10 +209,12 @@ class AuthorizationCases:
         def attempt(handle, channel=1):
             before = len(self.lab.calls)
             try:
-                self.read(handle, channel)
+                result = self.read(handle, channel)
             except PermissionError:
+                self.assertEqual(self.auth.events[-1]["reason"], "cancelled")
                 self.assertEqual(len(self.lab.calls), before)
             else:
+                self.assertEqual(result, {"region": "east"})
                 self.assertEqual(len(self.lab.calls), before + 1)
             deltas.append(len(self.lab.calls) - before)
 
