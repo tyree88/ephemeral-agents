@@ -26,6 +26,14 @@ Red marks the owner decision and live assignment. Green shows how the host relay
 
 [Run the example and inspect the negative controls](examples/delegation/README.md) · [Optional A2A follow-up](https://github.com/tyree88/ephemeral-agents/issues/20)
 
+## Run model-driven discovery and delegation
+
+[Set up local Qwen](examples/delegation/EVALUATION.md) and run `python3 -m examples.delegation.live --phase 3`. Discovery votes on which synthetic resources need review. A scripted owner independently approves alpha and denies beta. A fresh specialist chooses a tool and classifies the observed region. The host checks the claim against that lookup before publication.
+
+![An approved networkless specialist uses a trusted relay to reach local Qwen. Only the protected tool reads PostgreSQL. The host publishes a verified finding after completion.](docs/model.svg)
+
+Red marks access decisions. Both green model roles use one local server with separate messages. The specialist has no network route. Cancelling during the final model request can still prevent delivery to the reviewer.
+
 ## Try it with a real agent and PostgreSQL
 
 [Developer quickstart](examples/postgres/README.md) · [Live model trace](examples/postgres/README.md#observed-live-run) · [Integration tests](examples/postgres/test_postgres.py)
@@ -142,6 +150,7 @@ The agent can be a long-running assistant, a queue worker or a specialist create
 | 🟩 Verified locally | [SPIFFE/SPIRE #45–52](https://github.com/tyree88/ephemeral-agents/milestone/1) | Renewal preserves scope. Replacement needs approval. |
 | 🟩 Verified locally and in CI | [PostgreSQL #54–62](https://github.com/tyree88/ephemeral-agents/milestone/2) | Direct checks in CI. Model walkthrough verified locally. |
 | 🟩 Verified locally | [Dynamic delegation](https://github.com/tyree88/ephemeral-agents/milestone/3) | Dynamic workers, fixed program, independent approvals and measured PostgreSQL reads |
+| 🟩 Verified locally | [Model-driven delegation](examples/delegation/EVALUATION.md) | Qwen discovery and specialist decisions, compared with fixed controls |
 
 [GKE workload identity](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/workload-identity) and the [OAuth Workload Authorization Grant draft](https://datatracker.ietf.org/doc/html/draft-carleton-workload-authz-grant-02) are optional experiments. A2A, cloud identities and OAuth token exchange remain untested.
 

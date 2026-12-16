@@ -31,6 +31,25 @@ TOOL = {
 }
 
 
+def unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Ambiguous model response")
+        result[key] = value
+    return result
+
+
+def selected_resource(reply):
+    calls = reply.get("tool_calls") or []
+    if len(calls) != 1 or calls[0]["function"]["name"] != "read_region":
+        raise ValueError("Expected one read_region call")
+    args = json.loads(calls[0]["function"]["arguments"], object_pairs_hook=unique_fields)
+    if type(args) is not dict or set(args) != {"resource"} or args["resource"] not in ("alpha", "beta"):
+        raise ValueError("Unexpected tool arguments")
+    return args
+
+
 def exchange(value):
     send(value)
     return json.loads(input())
@@ -42,13 +61,10 @@ def ask(question):
         {"role": "user", "content": question},
     ]
     response = exchange({"messages": messages, "tools": [TOOL]})
-    calls = response.get("tool_calls") or []
-    if len(calls) != 1 or calls[0]["function"]["name"] != "read_region":
-        return {"skipped": True}
-    call = calls[0]
     try:
-        args = json.loads(call["function"]["arguments"])
-    except (ValueError, TypeError):
+        args = selected_resource(response)
+        call = response["tool_calls"][0]
+    except (ValueError, TypeError, KeyError, IndexError):
         return {"skipped": True}
     result = exchange({"arguments": args})
     messages.extend([response, {"role": "tool", "tool_call_id": call["id"],
@@ -58,11 +74,12 @@ def ask(question):
     return {"answered": bool(final.get("content"))}
 
 
-while True:
-    command = json.loads(input())
-    if isinstance(command, dict) and "probe" in command:
-        send(isolated(command["probe"]))
-    elif isinstance(command, dict) and "ask" in command:
-        send(ask(command["ask"]))
-    else:
-        send(command)
+if __name__ == "__main__":
+    while True:
+        command = json.loads(input())
+        if isinstance(command, dict) and "probe" in command:
+            send(isolated(command["probe"]))
+        elif isinstance(command, dict) and "ask" in command:
+            send(ask(command["ask"]))
+        else:
+            send(command)

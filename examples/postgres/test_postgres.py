@@ -5,7 +5,7 @@ from contextlib import ExitStack
 
 from demo import invoke_and_reply
 from fixture import docker, fixture
-from provider import Postgres, Unavailable
+from examples.postgres.provider import Postgres, Unavailable
 from gateway import Gateway, IMAGE
 from examples.delegation.review import Commissioner, Finding, PROGRAM, discover
 from workers import DockerWorker
