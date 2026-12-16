@@ -67,10 +67,7 @@ class DockerAuthorizationTests(AuthorizationCases, unittest.TestCase):
     launch = DockerWorker
 
     def test_worker_exit_during_read_preserves_denial(self):
-        # Keep the shared pair alive for the remaining cases.
-        worker = DockerWorker()
-        self.addCleanup(worker.close)
-        self.clients = {**self.clients, self.a: worker}
+        worker = self.host.worker(self.a)
 
         def stop_during_read(resource, request_id):
             metadata = self.lab.metadata(resource, request_id)

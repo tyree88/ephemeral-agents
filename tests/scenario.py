@@ -93,3 +93,42 @@ class IssuanceSnapshot:
             request.worker, request.action, request.resource
         ):
             raise PermissionError("Access denied")
+
+
+class Host:
+    """One test owns its bindings. A retired worker alias cannot be recycled."""
+
+    def __init__(self, launch):
+        self.launch = launch
+        self._workers = {}
+        self._revoked = set()
+
+    def start(self, alias):
+        if alias in self._workers:
+            raise ValueError("Use a fresh worker alias")
+        client = self.launch()
+        self._workers[alias] = client
+        return client
+
+    def worker(self, alias):
+        return self._workers[alias]
+
+    def unbind(self, alias):
+        self._revoked.add(alias)
+
+    def retire(self, alias):
+        client = self._workers[alias]
+        self._workers[alias] = None
+        client.close()
+
+    def verify(self, channel):
+        if channel is None:
+            return None
+        matches = [name for name, client in self._workers.items()
+                   if name not in self._revoked and client and client.proves(channel)]
+        return matches[0] if len(matches) == 1 else None
+
+    def close(self):
+        for alias, client in self._workers.items():
+            if client:
+                self.retire(alias)

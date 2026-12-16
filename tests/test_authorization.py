@@ -6,7 +6,7 @@ from threading import Event
 from unittest.mock import patch
 
 from authorization import Authority, MetadataTool, Request
-from scenario import IssuanceSnapshot, LocalWorker, Scenario
+from scenario import Host, IssuanceSnapshot, LocalWorker, Scenario
 
 
 EXAMPLE = json.loads(Path(__file__).with_name("approval.example.json").read_text())
@@ -21,14 +21,6 @@ class AuthorizationCases:
             self.assertIn("private", lab.metadata(bucket, "sample"))
         self.assertEqual(len(lab.calls), 2)
 
-    @classmethod
-    def setUpClass(cls):
-        cls.clients = {}
-        for principal in Scenario.workers:
-            client = cls.launch()
-            cls.addClassCleanup(client.close)
-            cls.clients[principal] = client
-
     def setUp(self):
         self.lab = Scenario()
         self.owner = self.lab.owner
@@ -40,13 +32,11 @@ class AuthorizationCases:
             ("backup", self.a, "alpha"),
         }
         self.auth = Authority(self.permissions, self.lab.clock)
-        self.tool = MetadataTool(self.auth, self.verify, self.lab.metadata)
-
-    def verify(self, channel):
-        for principal, client in self.clients.items():
-            if client.proves(channel):
-                return principal
-        return None
+        self.host = Host(self.launch)
+        self.addCleanup(self.host.close)
+        for alias in self.lab.workers:
+            self.host.start(alias)
+        self.tool = MetadataTool(self.auth, self.host.verify, self.lab.metadata)
 
     def test_bounded_request(self):
         for key, values in {
@@ -104,7 +94,7 @@ class AuthorizationCases:
     def read(self, handle, caller=None, **changes):
         message = dict(handle=handle, action="metadata.read", resource="alpha")
         message.update(changes)
-        return self.clients[self.a if caller is None else caller].invoke(self.tool, message)
+        return self.host.worker(self.a if caller is None else caller).invoke(self.tool, message)
 
     def denied(self, *args, **kwargs):
         before = len(self.lab.calls)
@@ -172,7 +162,7 @@ class AuthorizationCases:
             self.assertNotIn(value, json.dumps(events))
 
     def test_channel_identity_is_independent_of_handle(self):
-        self.assertNotEqual(self.clients[self.a].instance_id, self.clients[self.b].instance_id)
+        self.assertNotEqual(self.host.worker(self.a).instance_id, self.host.worker(self.b).instance_id)
         first = self.approval()
         second = self.approval(worker=self.b, recipient=self.b, request_key="second")
         self.denied(first, caller=self.b)
@@ -223,7 +213,8 @@ class AuthorizationCases:
         attempt(primary)
         attempt(sibling, caller=self.b)
         attempt(independent)
-        self.assertTrue(all(client.proves(client.channel) for client in self.clients.values()))
+        for alias in self.lab.workers:
+            self.assertEqual(self.host.verify(self.host.worker(alias).channel), alias)
         return deltas
 
     def test_cancel_only_one_assignment(self):
@@ -271,7 +262,7 @@ class AuthorizationCases:
 
     def test_recipient_is_reverified(self):
         def changed_binding(resource, request_id):
-            self.clients = {self.a: self.clients[self.b], self.b: self.clients[self.a]}
+            self.host.unbind(self.a)
             return self.lab.metadata(resource, request_id)
 
         self.tool.provider = changed_binding
