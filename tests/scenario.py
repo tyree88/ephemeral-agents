@@ -70,3 +70,21 @@ class LocalWorker:
         if self.process.is_alive():
             self.process.terminate()
             self.process.join()
+
+
+class IssuanceSnapshot:
+    """Test control: check scope and expiry but never consult cancellation state."""
+
+    def __init__(self, clock):
+        self.clock = clock
+        self.grants = {}
+
+    def remember(self, handle, request):
+        self.grants.setdefault(handle, (request, self.clock() + request.duration))
+
+    def authorize(self, worker, handle, action, resource, request_id, phase):
+        request, deadline = self.grants[handle]
+        if self.clock() >= deadline or (worker, action, resource) != (
+            request.worker, request.action, request.resource
+        ):
+            raise PermissionError("Access denied")

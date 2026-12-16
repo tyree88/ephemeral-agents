@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from authorization import Authority, MetadataTool, Request
-from scenario import LocalWorker, Scenario
+from scenario import IssuanceSnapshot, LocalWorker, Scenario
 
 
 EXAMPLE = json.loads(Path(__file__).with_name("approval.example.json").read_text())
@@ -159,14 +159,24 @@ class AuthorizationTests(unittest.TestCase):
         self.read(first)
         self.read(second, channel=2)
 
-    def cancellation_sequence(self):
-        primary = self.approval()
-        sibling = self.approval(worker=self.b, recipient=self.b, request_key="peer")
-        independent = self.approval(request_key="independent")
+    def cancellation_sequence(self, *, frozen=False):
+        snapshot = IssuanceSnapshot(self.lab.clock)
+        if frozen:
+            self.tool.authority = snapshot
+
+        def issue(**changes):
+            handle = self.approval(**changes)
+            snapshot.remember(handle, Request(**{**EXAMPLE, **changes}))
+            return handle
+
+        primary = issue()
+        sibling = issue(worker=self.b, recipient=self.b, request_key="peer")
+        independent = issue(request_key="independent")
         with self.assertRaises(PermissionError):
             self.auth.close("backup", primary, "cancelled")
 
         deltas = []
+
         def attempt(handle, channel=1):
             before = len(self.lab.calls)
             try:
@@ -189,6 +199,9 @@ class AuthorizationTests(unittest.TestCase):
 
     def test_cancel_only_one_assignment(self):
         self.assertEqual(self.cancellation_sequence(), [1, 0, 1, 1])
+
+    def test_frozen_permissions_admit_the_stale_read(self):
+        self.assertEqual(self.cancellation_sequence(frozen=True), [1, 1, 1, 1])
 
     def test_cancellation_during_read_withholds_result(self):
         from concurrent.futures import ThreadPoolExecutor
