@@ -112,6 +112,26 @@ Authorization decisions must preserve consistent security guarantees regardless 
 
 Before claiming equivalent behavior, replay [T1–T9](../SPEC.md) for each deployment. For replicas, retry an approval through a second instance and verify one assignment with the original deadline. After one instance acknowledges cancellation, a retry through another must cause zero provider calls. A pending lookup must withhold its result if cancellation precedes the release decision.
 
+## Policy enforcement and offline operation
+
+### P18 · Enforce authoritative policy independently of propagation — Partial
+
+For online decisions, enforce the latest committed applicable policy and current assignment state at each protected boundary. Deny when either is uncertain. A cached allow, delayed notification or pending cleanup job must never extend authority.
+
+**Implemented:** the [local authority](../authorization.py) fixes its approval rules at startup and checks live assignment state at invocation and release. The [outage and restart tests](../tests/test_authorization.py) cover denial, recovery and invalidation of old handles after restart. See [PFL-013](../PITFALLS.md#local-authorization).
+
+**Proposed:** validate cached policy revisions against authoritative state before allowing access. Enforce a committed restriction immediately while retiring affected assignments asynchronously. Test by withholding an update notification from one replica and pausing cleanup. A subsequent prohibited request there must cause zero provider calls, even if the assignment still appears active.
+
+### P19 · Offline authority is explicit, bounded and independently verifiable — Proposed
+
+Fail closed by default. An outage alone cannot activate offline access. This exception would require an explicit change to the [current online enforcement contract](../ARD.md#lifecycle-and-timing). The local lab runs without a network because its authority is present.
+
+Before disconnection, require explicit permission under all applicable policies and acceptance of delayed revocation. Organizations and users may narrow access within mandatory limits. Bind a verifiable capability to one execution, assignment, operation and resource. Enforce the shortest applicable lifetime, bounded by the assignment deadline, with trusted time and replay protection. Deny if any constraint cannot be verified or immediate revocation is required.
+
+On reconnection, reconcile the local decision and observed effects with central revocation history. If a valid local capability allowed an operation after central revocation, record **locally authorized, revocation conflict**. Quarantine permitted evidence until policy resolves the conflict. Block publication, reuse and automatic compensation during review. Any later disclosure or corrective action requires separate authorization under P13 or P07.
+
+Test revocation during a partition followed by a locally permitted operation and reconnection. Verify that the audit preserves both decisions, no quarantined finding is released, and replay or expiry cannot restore authority.
+
 ## Applying the principles
 
 Keep the authorization core portable. Use synthetic data and local inference by default. A2A, SPIFFE/SPIRE, Vault, Kubernetes and cloud services remain optional. Keep domain-specific rules in the relevant tool or application. Preserve auditable decisions without recording credentials or unrestricted provider payloads.
