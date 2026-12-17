@@ -10,12 +10,13 @@ import { startWorker } from './supervisor.mjs'
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 const hostScript = fileURLToPath(new URL('./host.py', import.meta.url))
 
-export async function openHost({ example = 'storage', postgres = false, live = false, north = false } = {}) {
+export async function openHost({ example = 'storage', fresh = false, postgres = false, live = false, north = false } = {}) {
   const candidate = process.env.EA_SOCKET_DIR || tmpdir()
   const baseDir = join(candidate, 'play-XXXXXX', 'tool').length < 96 ? candidate : '/tmp'
   const dir = await mkdtemp(join(baseDir, 'play-'))
   const socketPath = join(dir, 'tool')
   const args = ['-u', hostScript, socketPath, example]
+  if (fresh) args.push('--fresh')
   if (postgres) args.push('--postgres')
   if (live) args.push('--live')
   if (north) args.push('--north')

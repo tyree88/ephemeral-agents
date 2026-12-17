@@ -58,6 +58,43 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(self.exchange(selected), {"region": "east"})
         return future
 
+    def test_verified_backup(self):
+        with ExitStack() as cleanup:
+            host = Host(None, cleanup, example="release")
+            host.channels["b"] = self.host.channels["a"]
+            self.host = host
+            host.port = 1
+            host.approve("b", "backup", "first")
+            def tool(name):
+                return {"tool_calls": [{"function": {"name": "read_status",
+                        "arguments": json.dumps({"resource": name})}}]}
+            self.model.ask.side_effect = [tool("build")]
+            future = self.pool.submit(host.read, "b", "first")
+            self.assertEqual(self.exchange({"select": "backup"}), {"inconclusive": True})
+            self.assertEqual(future.result()["reads"], 0)
+            for answer, failure in [("True", "contradiction"), ("maybe", "invalid_reply"), ("False", None)]:
+                self.model.ask.side_effect = [tool("backup"), {"content": answer}]
+                future = self.pool.submit(host.read, "b", "first")
+                request = self.exchange({"select": "backup"})
+                self.assertEqual(self.exchange(request), {"status": 32})
+                reply = self.exchange({"compare": 32})
+                result = future.result()
+                self.assertEqual(result["reads"], 1)
+                self.assertTrue(result["released"])
+                self.assertEqual(result.get("inference"), failure)
+                if failure:
+                    self.assertEqual(reply, {"inconclusive": True})
+                    with self.assertRaises(PermissionError):
+                        host.publish("b", "first", True, result["request"])
+                    stale = result["request"]
+            self.assertEqual(reply, {"finding": False})
+            with self.assertRaises(PermissionError):
+                host.publish("a", "first", False, result["request"])
+            self.assertTrue(host.publish("b", "first", False, result["request"])["published"])
+            for token in (stale, result["request"]):
+                with self.assertRaises(PermissionError):
+                    host.publish("b", "first", False, token)
+
     def test_disconnect_after_release(self):
         future = self.start()
         self.client.close()

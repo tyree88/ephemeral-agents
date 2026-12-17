@@ -60,3 +60,20 @@ def assess(session, channel, receive, region):
     except ModelError as error:
         channel.sendall(b'{"inconclusive":true}\n')
         return reason(error)
+
+
+def assess_release(session, channel, receive, resource, value, expected):
+    import release
+
+    if receive(channel) != {"compare": value}:
+        raise ValueError("Unexpected assessment request")
+    try:
+        claim = release.assess(session, resource, value, "math")
+        if claim is expected:
+            channel.sendall(json.dumps({"finding": claim}).encode() + b"\n")
+            return None
+        failure = "contradiction"
+    except ModelError as error:
+        failure = reason(error)
+    channel.sendall(b'{"inconclusive":true}\n')
+    return failure

@@ -14,6 +14,7 @@ from examples.postgres.agent import unique_fields
 from examples.postgres.fixture import fixture
 from storage import MeasuredStorage
 import live
+import release
 
 
 def peer(channel):
@@ -47,10 +48,12 @@ FIXTURES = {
 
 
 class Host:
-    def __init__(self, listener, cleanup, postgres=False, example="storage"):
+    def __init__(self, listener, cleanup, postgres=False, example="storage", fresh=False):
         if example != "storage" and postgres:
             raise ValueError("Synthetic example only")
         self.tasks = {} if example == "storage" else FIXTURES[example]
+        if fresh and example == "release":
+            self.tasks = dict(self.tasks, b=("backup", 24, self.tasks["b"][2]))
         self.field = "status" if self.tasks else "region"
         self.listener = listener
         self.cleanup = cleanup
@@ -128,11 +131,12 @@ class Host:
         request = self.receive(channel)
         if self.port:
             session = live.Session(self.port)
-            if request != {"select": "alpha"}:
+            resource = self.tasks[alias][0] if self.tasks else "alpha"
+            if request != {"select": resource}:
                 raise ValueError
             try:
-                selection = session.select("alpha")
-                if selection != {"resource": "alpha"}:
+                selection = release.select(session, resource) if self.tasks else session.select(resource)
+                if selection != {"resource": resource}:
                     raise live.ModelError("Invalid or missing tool call")
             except live.ModelError as error:
                 channel.sendall(b'{"inconclusive":true}\n')
@@ -165,7 +169,12 @@ class Host:
                 effects["released"] = True
                 expected = self.tasks[alias][2](result["status"]) if self.tasks else result["region"] == "east"
                 if self.port:
-                    failure = live.assess(session, channel, self.receive, result["region"])
+                    if self.tasks:
+                        value = result["status"]
+                        expected = release.expected(resource, value)
+                        failure = live.assess_release(session, channel, self.receive, resource, value, expected)
+                    else:
+                        failure = live.assess(session, channel, self.receive, result["region"])
                     if failure:
                         return dict(effects, inference=failure)
                 self.evidence[alias, key] = (event["request_id"], expected)
@@ -215,11 +224,14 @@ def main(path):
         listener.settimeout(5)
         port = None
         if "--live" in sys.argv:
-            port, error = live.start(cleanup)
+            if sys.argv[2] == "release":
+                port, error = live.start_model(cleanup)
+            else:
+                port, error = live.start(cleanup)
             if error:
                 print(json.dumps({"inference": error}), flush=True)
                 return
-        host = Host(listener, cleanup, "--postgres" in sys.argv, sys.argv[2])
+        host = Host(listener, cleanup, "--postgres" in sys.argv, sys.argv[2], "--fresh" in sys.argv)
         host.port = port
         if "--north" in sys.argv:
             host.storage.lab.admin("UPDATE records SET region='north' WHERE resource='alpha'")
