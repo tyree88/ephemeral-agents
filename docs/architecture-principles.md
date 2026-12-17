@@ -132,6 +132,18 @@ On reconnection, reconcile the local decision and observed effects with central 
 
 Test revocation during a partition followed by a locally permitted operation and reconnection. Verify that the audit preserves both decisions, no quarantined finding is released, and replay or expiry cannot restore authority.
 
+## Time and decision ordering
+
+### P20 · Time is a trusted and bounded authorization input — Partial
+
+Account for the source, accuracy and uncertainty of time used for authorization and reconciliation. Applicable policies may set tighter uncertainty limits for sensitive resources. If authorization depends on event order and the available evidence cannot establish it, quarantine the evidence under P19. A tolerance never resolves ambiguous ordering by itself.
+
+**Implemented:** the [local authority](../authorization.py) uses an injected host clock and serializes assignment decisions and closure under one lock. At the deadline the assignment expires, including when a lookup began earlier. The [deadline tests](../tests/test_authorization.py) exercise both admission and release. The event journal is in memory.
+
+**Proposed:** start persistence with a monotonically increasing decision revision within one authoritative history. Assign revisions in the same serialized transaction as the decisions they order. Identify a decision by its history and revision. Preserve deadlines separately. Verify that concurrent cancellation and release produce a committed order consistent with the result.
+
+For disconnected events, use trusted time bounds and verifiable causal relationships where available. If the possible execution interval overlaps the revocation interval and no independent evidence establishes order, quarantine the result. A later ingestion revision records when the authority learned of the event. Trace identifiers may correlate observations but cannot establish authorization or commit order.
+
 ## Applying the principles
 
 Keep the authorization core portable. Use synthetic data and local inference by default. A2A, SPIFFE/SPIRE, Vault, Kubernetes and cloud services remain optional. Keep domain-specific rules in the relevant tool or application. Preserve auditable decisions without recording credentials or unrestricted provider payloads.
