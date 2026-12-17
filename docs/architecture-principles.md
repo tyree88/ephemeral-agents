@@ -100,6 +100,18 @@ Ephemeral Agents is an authorization framework. By default, the worker requests 
 
 Require the provider to enforce the approved scope and end access on cancellation, completion or expiry. Test both a new connection and an already-open session after revocation. If the required guarantees cannot be enforced, keep access mediated or deny the operation. Never fall back to distributing credentials when mediation fails.
 
+## Deployment and integration
+
+### P17 · Authorization semantics are portable across deployment boundaries — Partial
+
+Authorization decisions must preserve consistent security guarantees regardless of whether the engine is embedded, deployed as a sidecar or operated as a distributed service. Enforcement must occur at a trusted boundary that the requesting worker cannot bypass.
+
+**Implemented:** the [local tests](../tests/test_authorization.py) and [Docker worker suite](../tests/docker_suite.py) exercise the same Python authority with different worker launchers and identity checks. Both use a trusted host. This demonstrates worker portability within that boundary. It leaves distributed decision consistency untested.
+
+**Proposed:** start with an SDK, then support an embedded runtime and framework middleware around one portable core. Each integration must preserve [the same trust contract](../ARD.md#what-changes-outside-the-local-host). A worker that skips an SDK or middleware hook must still encounter enforcement at the protected resource boundary.
+
+Before claiming equivalent behavior, replay [T1–T9](../SPEC.md) for each deployment. For replicas, retry an approval through a second instance and verify one assignment with the original deadline. After one instance acknowledges cancellation, a retry through another must cause zero provider calls. A pending lookup must withhold its result if cancellation precedes the release decision.
+
 ## Applying the principles
 
 Keep the authorization core portable. Use synthetic data and local inference by default. A2A, SPIFFE/SPIRE, Vault, Kubernetes and cloud services remain optional. Keep domain-specific rules in the relevant tool or application. Preserve auditable decisions without recording credentials or unrestricted provider payloads.
