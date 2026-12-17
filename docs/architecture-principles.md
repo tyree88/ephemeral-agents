@@ -144,6 +144,20 @@ Account for the source, accuracy and uncertainty of time used for authorization 
 
 For disconnected events, use trusted time bounds and verifiable causal relationships where available. If the possible execution interval overlaps the revocation interval and no independent evidence establishes order, quarantine the result. A later ingestion revision records when the authority learned of the event. Trace identifiers may correlate observations but cannot establish authorization or commit order.
 
+## Audit and observability
+
+### P21 · Observability is interoperable and independent of authorization — Partial
+
+Correlate authorization events across systems using interoperable standards where appropriate. Trace context must never establish authority. Preserve required security evidence independently of telemetry sampling, filtering, transport and availability.
+
+**Implemented:** the [local authority](../authorization.py) records structured decisions in memory. Request IDs correlate invocation and release. Assignment references connect related decisions without exposing usable handles. The [redaction tests](../tests/test_authorization.py) check what the journal contains. This journal has no durability guarantee.
+
+**Proposed:** for sensitive operations, durably commit each required decision before crossing its boundary, including provider invocation and result release. If recording fails, withhold that action. Record observed effects separately so an approval cannot be mistaken for completed work. An optional filtered exporter such as OpenTelemetry may lag or fail without changing the decision.
+
+For lower-risk operations, allow protected, durable local buffering only under explicit policy with limits on age and capacity. Stop affected operations if the buffer cannot accept records or exceeds policy limits. Reconcile by stable event ID so retries cannot duplicate records. Buffering never relaxes P18 or grants offline authority under P19.
+
+Test journal failure before invocation and again before release. Expect zero provider calls in the first case and one call with no disclosure in the second. Separately disconnect the telemetry collector, exhaust an approved buffer and verify recovery without gaps or duplicate records.
+
 ## Applying the principles
 
 Keep the authorization core portable. Use synthetic data and local inference by default. A2A, SPIFFE/SPIRE, Vault, Kubernetes and cloud services remain optional. Keep domain-specific rules in the relevant tool or application. Preserve auditable decisions without recording credentials or unrestricted provider payloads.
