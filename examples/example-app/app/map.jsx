@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Background, Handle, Position, ReactFlow, ReactFlowProvider, useReactFlow } from '@xyflow/react'
+import { Background, Handle, Position, ReactFlow, ReactFlowProvider, useNodesState, useReactFlow } from '@xyflow/react'
 import { role } from '../runtime/examples.mjs'
 import { Database, ShieldCheck, ZoomIn, ZoomOut, Scan } from 'lucide-react'
 
@@ -31,23 +31,42 @@ function MapNode({ data }) {
 const nodeTypes = { role: MapNode }
 const fit = { padding: '22px', maxZoom: 1.18 }
 
-function Canvas({ example, event, choose, narrow }) {
+function toolSubtitle(event) {
+  if (event?.kind === 'denied') return 'Denied · ' + (event.reason === 'cancelled' ? 'revoked' : event.reason)
+  if (event?.kind === 'blockedRelease') return 'Withheld before release'
+  if (['allowed', 'lookup', 'released', 'published'].includes(event?.kind)) return 'metadata.read · checked'
+  return 'metadata.read'
+}
+
+function buildNodes(example, event, choose, gap) {
   const workers = event?.workers || {}
-  const { fitView, zoomIn, zoomOut } = useReactFlow()
-  const gap = narrow ? 110 : 151
   const node = (id, title, subtitle, x, y, muted = false) => ({
     id, type: 'role', width: 198, height: id === 'db' ? 66 : 76, position: { x, y }, data: { id, title, subtitle, muted, choose },
   })
-  const nodes = [
+  return [
     node('lead', 'Discovery', event?.proposed ? 'Checks proposed' : 'Inventory check', 0, 0),
     ...['a', 'b'].map((id, i) => {
       const w = workers[id]
       const label = w ? (w.execution === 'Running' ? w.permission : w.execution) : 'Not started'
       return node(id, role(example, id), label, i ? gap : -gap, 139, !w)
     }),
-    node('tool', 'Protected tool', 'metadata.read', 0, 282),
+    node('tool', 'Protected tool', toolSubtitle(event), 0, 282),
     node('db', event?.provider === 'PostgreSQL' ? 'PostgreSQL' : example.source, example.target, 0, 403),
   ]
+}
+
+function Canvas({ example, event, choose, narrow }) {
+  const workers = event?.workers || {}
+  const { fitView, zoomIn, zoomOut } = useReactFlow()
+  const gap = narrow ? 110 : 151
+  const [nodes, setNodes, onNodesChange] = useNodesState(() => buildNodes(example, event, choose, gap))
+  useEffect(() => {
+    const next = buildNodes(example, event, choose, gap)
+    setNodes(prev => next.map(item => {
+      const existing = prev.find(n => n.id === item.id)
+      return existing ? { ...existing, ...item } : item
+    }))
+  }, [example, event, choose, gap, setNodes])
   const edges = ['lead:a', 'lead:b', 'a:tool', 'b:tool', 'tool:db'].map(id => {
     const [source, target] = id.split(':')
     const active = source === 'lead' ? workers[target] : source === 'tool'
@@ -58,7 +77,7 @@ function Canvas({ example, event, choose, narrow }) {
     } }
   })
   return <>
-    <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView fitViewOptions={fit}
+    <ReactFlow nodes={nodes} edges={edges} onNodesChange={onNodesChange} nodeTypes={nodeTypes} fitView fitViewOptions={fit}
       nodesDraggable={false} nodesConnectable={false} elementsSelectable={false}
       zoomOnScroll={false} preventScrolling={false} panOnDrag={!narrow} minZoom={0.35}>
       <Background color="#bcd2cd" gap={19} size={1.25}/>

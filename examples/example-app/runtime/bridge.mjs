@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { startWorker } from './supervisor.mjs'
@@ -9,9 +11,11 @@ const root = fileURLToPath(new URL('../../../', import.meta.url))
 const hostScript = fileURLToPath(new URL('./host.py', import.meta.url))
 
 export async function openHost({ example = 'storage', postgres = false, live = false, north = false } = {}) {
-  const dir = await mkdtemp('/tmp/play-')
-  const path = dir + '/tool'
-  const args = ['-u', hostScript, path, example]
+  const candidate = process.env.EA_SOCKET_DIR || tmpdir()
+  const baseDir = join(candidate, 'play-XXXXXX', 'tool').length < 96 ? candidate : '/tmp'
+  const dir = await mkdtemp(join(baseDir, 'play-'))
+  const socketPath = join(dir, 'tool')
+  const args = ['-u', hostScript, socketPath, example]
   if (postgres) args.push('--postgres')
   if (live) args.push('--live')
   if (north) args.push('--north')
@@ -57,7 +61,7 @@ export async function openHost({ example = 'storage', postgres = false, live = f
     command, close,
     async start(alias, onStart) {
       if (workers.has(alias)) throw new Error('Alias already used')
-      const worker = await startWorker(path, setup.probe)
+      const worker = await startWorker(socketPath, setup.probe)
       workers.set(alias, worker)
       onStart?.()
       const binding = await command('bind', { alias, pid: worker.pid })

@@ -16,6 +16,11 @@ async function visibleMap(page) {
     await expect(node).toBeVisible()
     await expect(node).toBeInViewport({ ratio: 0.95 })
   }
+  const edges = page.locator('.react-flow__edge-path')
+  await expect(edges).toHaveCount(5)
+  for (const edge of await edges.all()) {
+    await expect(edge).toHaveAttribute('d', /M\S+/)
+  }
 }
 
 test('guided comparison stays visible across replay, resize and fresh approval', async ({ page }) => {
