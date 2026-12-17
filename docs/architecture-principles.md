@@ -88,6 +88,18 @@ Every assignment must have bounded, independently revocable authority. Worker li
 
 **Proposed:** permit reuse only when policy explicitly allows it and the runtime can demonstrate the required isolation, including any retained memory, files, connections and shared model context. Otherwise commission a fresh instance with the required isolation. If that isolation is unavailable, decline the task. Test that a second assignment cannot observe a marker left by the first across a prohibited boundary.
 
+## Credential lifecycle
+
+### P16 · Mediate capabilities by default. Require explicit policy to distribute credentials. — Partial
+
+Ephemeral Agents is an authorization framework. By default, the worker requests a scoped operation and the protected tool uses provider credentials on its behalf. Permission to perform the operation grants no right to receive those credentials. Credential possession alone never establishes task authorization.
+
+**Implemented:** the [provider adapter contract](../ARD.md#what-changes-outside-the-local-host) reserves provider permissions for the protected tool. The [Playground PostgreSQL adapter](../examples/example-app/runtime/storage.py) uses a per-request `NOLOGIN` role for attribution. Workers receive no database credentials. An assignment handle is a reference to authority, not a provider credential. See [PFL-023](../PITFALLS.md#postgresql-agent) for the risk of a direct database route.
+
+**Proposed:** support direct credential delivery only under an explicit policy identifying the recipient, resource, permitted operations and lifecycle controls. This requires revising the provider adapter contract before enabling it. Keep shared credentials behind the tool. For sensitive work, isolate credentials per assignment. Bound issuance and renewal by the assignment deadline even if the worker lives longer.
+
+Require the provider to enforce the approved scope and end access on cancellation, completion or expiry. Test both a new connection and an already-open session after revocation. If the required guarantees cannot be enforced, keep access mediated or deny the operation. Never fall back to distributing credentials when mediation fails.
+
 ## Applying the principles
 
 Keep the authorization core portable. Use synthetic data and local inference by default. A2A, SPIFFE/SPIRE, Vault, Kubernetes and cloud services remain optional. Keep domain-specific rules in the relevant tool or application. Preserve auditable decisions without recording credentials or unrestricted provider payloads.
