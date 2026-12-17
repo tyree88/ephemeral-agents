@@ -188,6 +188,22 @@ Reserve capacity atomically before execution. Count confirmed provider reads eve
 
 Test two concurrent requests for the last read. Only one may proceed. For a retired specialist with 20 reserved reads, five confirmed and two uncertain, return 13 to the pool. Replaying recovery must return zero additional reads. If one uncertain read occurred and the other did not, charge one and return one.
 
+## Authorization references and cryptography
+
+### P25 · Authorization references and secrets have independent lifecycles — Partial
+
+Separate the non-secret assignment reference used for correlation from the material used to exercise authority. Minimize recoverable secrets in persistent storage. Verify the execution independently. Retries, key replacement and recovery must preserve the original scope and deadline and must never revive terminated authority.
+
+**Implemented:** the [Playground host](../examples/example-app/runtime/host.py) keeps the opaque handle in memory and adds it to the worker's resource request. The [authority](../authorization.py) records a separate reference in its journal. The [authorization tests](../tests/test_authorization.py) cover copied handles, owner-scoped retries and restart invalidation.
+
+**Proposed:** keep local references host-mediated. For distributed deployments, let trusted policy select the required proof of possession. Bind the proof key to the approved execution, verify the intended request and audience, and reject replay. Never fall back to a weaker mode when required proof is absent. Test that a copied reference or handle without the required proof causes zero provider calls and that valid proof cannot override revocation. After a local restart, require a fresh binding and approval under P03.
+
+### P26 · Support cryptographic agility and long-term verifiability — Proposed
+
+Choose cryptographic protection for the lifetime of the secret or evidence and the period during which it must remain verifiable. Support controlled key rotation and algorithm migration, including transitions to post-quantum standards where required. Keep those choices independent of the authorization rules.
+
+For signed evidence, preserve the original signed material, format version, algorithm and key identifier. Apply trusted verification policy independently of the record's claims. Test a rotation with historical evidence, a new signing key and a retired key. Verify permitted historical records, reject unauthorized new use of the retired key and report unverifiable evidence explicitly. Migration must preserve provenance without restoring expired authority.
+
 ## Applying the principles
 
 Keep the authorization core portable. Use synthetic data and local inference by default. A2A, SPIFFE/SPIRE, Vault, Kubernetes and cloud services remain optional. Keep domain-specific rules in the relevant tool or application. Preserve auditable decisions without recording credentials or unrestricted provider payloads.
