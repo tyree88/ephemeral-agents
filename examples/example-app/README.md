@@ -18,7 +18,7 @@ No weights, cloud service, database or A2A installation is required for these co
 
 1. In [agent.mjs](runtime/agent.mjs), register a lookup with the Vercel AI SDK tool helper and a strict Zod resource schema. The same deterministic turn accepts either a test lookup or a socket adapter. Discovery sees only inventory labels.
 2. The Node [supervisor](runtime/supervisor.mjs) forks [worker.mjs](runtime/worker.mjs) with empty environment and a private socket address. It owns shutdown, and discards a failed turn's connection. Only the trusted control plane can approve work.
-3. The [bridge](runtime/bridge.mjs) separately starts [host.py](runtime/host.py). Its private control pipe carries registrations and owner commands. The worker's socket accepts only a resource. The host checks the connecting PID and UID against the supervised process, reserves that connection and alias, and retains the handle. The worker gets one filtered field (region or status) or a denial.
+3. The [bridge](runtime/bridge.mjs) separately starts [host.py](runtime/host.py). Its private control pipe carries registrations and owner commands. The worker requests one resource. In live mode the host also relays bounded tool selection and assessment messages. The host checks the connecting PID and UID against the supervised process, reserves that connection and alias, and retains the handle. The worker gets one filtered field (region or status) or a denial.
 4. The host checks the finding against the released evidence and commits completion before publication. A process can serve multiple assignments. Only the supervisor decides when to retire it.
 
 The local demo trusts the OS, operator, supervisor, example code and installed dependencies. Use one PID namespace. Linux uses SO_PEERCRED and macOS uses LOCAL_PEERPID and LOCAL_PEERCRED. No passing sockets between workers. A socket proves the connecting peer, not code integrity. This is not a sandbox for hostile same-user programs. The [contract](../../docs/bring-your-own-agent.md) explains the boundaries.
@@ -61,7 +61,7 @@ npm run build
 PLAY_DB=1 npm run browser
 ```
 
-The last command starts the production build locally on ports 3111–3114 with separate test listeners for expiry, authority failure and an unconfirmed shutdown. Run `npm run browser` without PLAY_DB for the in-memory cases only. No fault commands are accepted from the browser. Use `npm start` after a build to serve the application on port 3100.
+The last command starts the production build locally on ports 3111–3117 with separate test listeners for expiry, authority failure, unconfirmed shutdown and injected release assessments. Run `npm run browser` without PLAY_DB or PLAY_LIVE for offline cases only. No fault commands are accepted from the browser. Use `npm start` after a build to serve the application on port 3100.
 
 ## Live Qwen
 
