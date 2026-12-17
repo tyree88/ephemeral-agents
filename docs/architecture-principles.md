@@ -170,6 +170,24 @@ Grant authority only after mandatory approval records commit. If the primary aud
 
 Test with journal writes disabled. Confirm that a committed emergency revocation blocks the next read and any pending release. If confirmation also fails, deny affected access and report the revocation as unconfirmed. Restore both stores, replay the request and verify one effective revocation with no restored access.
 
+## Commissioning and resource limits
+
+### P23 · Commissioning and delegation are independently governed — Partial
+
+An agent may request work outside its own scope. The resource owner must independently approve the specialist's assignment. An agent may delegate only authority it holds and has explicit permission to delegate. A commissioning relationship alone grants no access to a specialist's resources or findings.
+
+**Implemented:** the [commissioner](../examples/delegation/review.py) separates discovery from owner approval. The [independent review tests](../tests/test_delegation.py) show that cancelling one peer leaves the other able to finish. These are sibling assignments.
+
+**Proposed:** record who requested each assignment separately from who approved it. Let explicit policy determine which children require an active parent. After parent revocation, test that dependent work makes no new reads and withholds pending releases even before cleanup runs, while independently authorized work without that dependency can continue.
+
+### P24 · Execution is constrained by hierarchical resource budgets — Proposed
+
+Share a budget across the investigation. Reserve capacity for specialists where needed and enforce organization, investigation, assignment and resource-owner limits together. An agent may request more capacity but may allocate only the available capacity it has permission to delegate. A reservation reduces the shared pool immediately.
+
+Reserve capacity atomically before execution. Count confirmed provider reads even if release is denied. Charge each operation once across retries. On completion explicitly release unused capacity after confirming retirement. On failure or reservation expiry, trigger reconciliation. Confirm retirement before returning unused capacity and keep uncertain operations reserved until their outcomes are established.
+
+Test two concurrent requests for the last read. Only one may proceed. For a retired specialist with 20 reserved reads, five confirmed and two uncertain, return 13 to the pool. Replaying recovery must return zero additional reads. If one uncertain read occurred and the other did not, charge one and return one.
+
 ## Applying the principles
 
 Keep the authorization core portable. Use synthetic data and local inference by default. A2A, SPIFFE/SPIRE, Vault, Kubernetes and cloud services remain optional. Keep domain-specific rules in the relevant tool or application. Preserve auditable decisions without recording credentials or unrestricted provider payloads.
