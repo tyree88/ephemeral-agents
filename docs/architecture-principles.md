@@ -78,6 +78,16 @@ Distinguish provider access, release to the worker and publication of a finding.
 
 The [core](../authorization.py) uses generic external denials and [T8](../SPEC.md) checks restricted audit content. **Proposed:** compare what an unauthorized recipient observes when evidence exists versus when it is absent. Check response content, timing, errors, visible activity, provenance, freshness metadata and repeated queries. Redacted logs alone cannot establish resistance to inference.
 
+## Worker lifecycle
+
+### P15 · Authority is always ephemeral. Execution is policy-driven. — Partial
+
+Every assignment must have bounded, independently revocable authority. Worker lifetime and reuse depend on task sensitivity, trust boundaries and isolation requirements. Reusing a worker never extends a previous assignment.
+
+**Implemented:** the [Playground lifecycle tests](../examples/example-app/test/run.test.mjs) show that a verified worker can remain alive after revocation, receive a fresh assignment and later exit. A [replacement worker](../examples/example-app/test/binding.test.mjs) needs its own binding and approval. These checks establish who may act. They do not establish that prior data has been erased.
+
+**Proposed:** permit reuse only when policy explicitly allows it and the runtime can demonstrate the required isolation, including any retained memory, files, connections and shared model context. Otherwise commission a fresh instance with the required isolation. If that isolation is unavailable, decline the task. Test that a second assignment cannot observe a marker left by the first across a prohibited boundary.
+
 ## Applying the principles
 
 Keep the authorization core portable. Use synthetic data and local inference by default. A2A, SPIFFE/SPIRE, Vault, Kubernetes and cloud services remain optional. Keep domain-specific rules in the relevant tool or application. Preserve auditable decisions without recording credentials or unrestricted provider payloads.
