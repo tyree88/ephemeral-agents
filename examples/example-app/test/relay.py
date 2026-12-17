@@ -8,7 +8,27 @@ from contextlib import ExitStack
 from unittest.mock import patch
 
 from host import Host
+import evaluate
+import release
 from live import ModelError
+
+
+class EvaluationTests(unittest.TestCase):
+    def test_reference_and_constant_answer(self):
+        for resource, values in evaluate.CASES.items():
+            for bad in (None, -1, True, 2.5, "unknown"):
+                with self.assertRaises(ValueError):
+                    release.expected(resource, bad)
+            self.assertEqual([release.expected(resource, v) for v in values],
+                             [True, False] if resource == "build" else [True, True, False, False, False])
+        with patch("live.Session") as session:
+            session.return_value.ask.return_value = {"content": "True"}
+            rows = list(evaluate.evaluate(1))
+            self.assertEqual(len(rows), 14)
+            self.assertEqual([r["status"] for r in rows if r["value"] == 32], ["contradictory"] * 2)
+            session.return_value.ask.return_value = {"content": "maybe"}
+            self.assertEqual({r["status"] for r in evaluate.evaluate(1)}, {"invalid"})
+        self.assertEqual(len(list(evaluate.evaluate(None))), 14)
 
 
 class RelayTests(unittest.TestCase):

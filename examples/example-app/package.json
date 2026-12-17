@@ -12,6 +12,7 @@
     "browser": "playwright test",
     "browser:chrome": "CHROME_CHANNEL=chrome playwright test",
     "postgres": "node --test test/postgres.mjs && PYTHONPATH=../..:runtime python3 test/attribution.py",
+    "eval:release": "PYTHONPATH=../.. python3 runtime/evaluate.py",
     "live": "node --test test/live.mjs"
   },
   "dependencies": {
