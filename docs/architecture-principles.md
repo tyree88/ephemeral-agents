@@ -212,6 +212,14 @@ For [Milestone 7](https://github.com/tyree88/ephemeral-agents/issues/111), verif
 
 Restoring an older snapshot can remove a cancellation from both records while leaving them consistent. Local checks cannot establish that the latest events survived. Longer term, trusted policy determines what evidence is required based on resource sensitivity and whether work crosses organizational boundaries. When policy requires an independent checkpoint, test a snapshot older than that checkpoint and an unavailable checkpoint. Deny affected operations in both cases.
 
+### P28 · Separate approval history, current authority and disclosure — Proposed
+
+Preserve the original approval as an immutable receipt. On retry, evaluate current authority separately and disclose only what organizational policy permits each recipient to see. A receipt cannot authorize a provider call, extend a deadline or reopen an assignment.
+
+Tell the verified worker when its own assignment has ended. Disclose the reason only if organizational policy permits it. Keep the cause available to authorized reviewers. Under P14, protect the existence of other workers' assignments. If the host cannot verify current status, withhold access without claiming the assignment has ended.
+
+Test a cancellation during a read. Withhold the pending result. With reason disclosure disabled, the worker must see the same ended status for cancellation and expiry. With disclosure enabled, show the permitted cause. A retry must preserve the original decision and produce zero additional reads. An unrelated caller must learn no more than for an unknown assignment.
+
 ## Applying the principles
 
 Keep the authorization core portable. Use synthetic data and local inference by default. A2A, SPIFFE/SPIRE, Vault, Kubernetes and cloud services remain optional. Keep domain-specific rules in the relevant tool or application. Preserve auditable decisions without recording credentials or unrestricted provider payloads.
