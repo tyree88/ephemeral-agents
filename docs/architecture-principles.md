@@ -158,6 +158,18 @@ For lower-risk operations, allow protected, durable local buffering only under e
 
 Test journal failure before invocation and again before release. Expect zero provider calls in the first case and one call with no disclosure in the second. Separately disconnect the telemetry collector, exhaust an approved buffer and verify recovery without gaps or duplicate records.
 
+## Revocation during failures
+
+### P22 · Revocation takes precedence over continued access — Partial
+
+Grant authority only after mandatory approval records commit. If the primary audit journal fails, an authenticated owner must still be able to withdraw authority through an independently durable revocation path where available. Acknowledge revocation only after durable confirmation. If the current revocation state cannot be established, deny affected protected operations. Reconciliation must never reactivate a terminated assignment.
+
+**Implemented:** the [local authority](../authorization.py) serializes closure and authorization decisions in memory. [Cancellation and outage tests](../tests/test_authorization.py) check that a cancelled grant stays unusable after recovery and that independent assignments survive targeted cancellation. [PFL-054](../PITFALLS.md#local-authorization) documents how an interrupted journal write can leave a missing cancellation event. The current host has no durable emergency registry.
+
+**Proposed:** record a minimal, idempotent revocation independently of the failed journal. Require online enforcement points to check that record before allowing access. Reconcile the full audit history after recovery. An outage cannot issue new offline authority. A previously issued P19 capability may remain usable within its approved bounds until expiry or reconnection. Prohibit that exception wherever immediate revocation is mandatory.
+
+Test with journal writes disabled. Confirm that a committed emergency revocation blocks the next read and any pending release. If confirmation also fails, deny affected access and report the revocation as unconfirmed. Restore both stores, replay the request and verify one effective revocation with no restored access.
+
 ## Applying the principles
 
 Keep the authorization core portable. Use synthetic data and local inference by default. A2A, SPIFFE/SPIRE, Vault, Kubernetes and cloud services remain optional. Keep domain-specific rules in the relevant tool or application. Preserve auditable decisions without recording credentials or unrestricted provider payloads.
