@@ -1,0 +1,87 @@
+# Foundational architectural principles
+
+How can an organization delegate sensitive work while retaining control over authority, knowledge and consequences?
+
+Use these principles when designing a change or reviewing a claim. The [architecture requirements](../ARD.md) define the trust boundary and decision rules. The [specification](../SPEC.md) defines observable checks. Use the [domain vocabulary](../CONTEXT.md) consistently.
+
+**Implemented** means the linked local path enforces the stated behavior within its trust assumptions. **Partial** means a narrower behavior exists and the remaining policy is proposed. **Proposed** describes design intent. A proposal grants no permission and adds no work to the current milestone. Status follows the code in this checkout. A feature branch, simulation or passing local test alone cannot establish a production guarantee.
+
+## Intelligence and execution
+
+### P01 · Intelligence is separate from authority — Implemented
+
+An agent may identify work and propose a plan. The owner decides whether to commission it. A proposal carries no credentials or permission to read. In the [Playground investigation](../examples/example-app/runtime/run.mjs), denying the proposal starts zero workers. The [single-worker lab](../examples/example-app/guided.mjs) also demonstrates that starting a worker grants zero reads.
+
+### P02 · Execution is separate from reasoning — Partial
+
+Use a model for discovery or selection when judgment helps. Use deterministic code for explicit rules. The [Guided worker](../examples/example-app/runtime/agent.mjs) checks stock and pickup thresholds in code. Having a live orchestrator commission deterministic order specialists and explain their verified findings remains proposed.
+
+### P03 · Execution identity is instance-specific — Implemented
+
+Bind a verified instance to its own worker alias. Replacing the execution requires a fresh binding and approval, even for identical software. Reserve retired aliases for the lifetime of the host fixture. The [replacement test](../examples/example-app/test/binding.test.mjs) checks orderly retirement and zero reads on the prior assignment. Unexpected crash recovery is a separate question.
+
+## Authorization and control
+
+### P04 · Authority is temporary and task-scoped — Implemented
+
+Bind one owner, worker, operation, canonical resource, recipient and deadline to an assignment. A handle identifies the assignment. Caller identity comes from the verified channel. Never combine permissions across assignments. [Core checks T1–T5](../SPEC.md) cover changed targets, copied handles, cancellation, completion and expiry.
+
+### P05 · Authorization is independently governed — Implemented
+
+The owner approves scope under policy. The trusted host enforces it independently of the requesting agent. The [Playground bridge](../examples/example-app/runtime/bridge.mjs) separates control commands from worker requests and the [host](../examples/example-app/runtime/host.py) retains handles. Other adapters must preserve the [trust boundary](../ARD.md) even when handle delivery differs.
+
+### P06 · Recheck authority at each protected decision — Implemented for reads
+
+The [protected tool](../authorization.py) checks before provider access and again before releasing filtered data. Deny when identity or authority is uncertain. Cancellation before invocation means zero reads. Cancellation after an admitted lookup but before the release decision can mean one read and zero releases. A delivery authorized before cancellation may finish. Already disclosed data cannot be recalled. See [T4, T6 and T7](../SPEC.md).
+
+### P07 · Revocation terminates authority. Compensation addresses consequences. — Partial
+
+Revoking one assignment leaves the worker and unrelated assignments able to continue under their own permissions. [Cancellation tests](../tests/test_authorization.py) cover reads. **Proposed for writes:** recheck at commit where supported, prefer atomic enforcement by the provider, and define when to retain, reverse or escalate a committed effect. Recovery needs independent authority. A pre-commit check alone leaves a race.
+
+## Evidence and organizational knowledge
+
+### P08 · The lifetime of an agent's authority and the lifetime of its evidence can be different. — Partial
+
+The host can record that a lookup occurred even when release is denied. A [read receipt and denial reason](../examples/example-app/runtime/host.py) establish what happened. They cannot reconstruct the source data. **Proposed:** separately authorize retention, quarantine, deletion and any later release. Ending an assignment alone decides none of those policies.
+
+### P09 · Agents are ephemeral. Organizational knowledge is durable. Authority is temporary. — Proposed
+
+The organization could retain verified evidence independently of worker memory. Before automatic reuse, the host must check current requester and recipient permissions, permitted purpose, task compatibility, integrity and freshness. Release only permitted provenance and observation time. A positive finding for three units cannot establish availability for five. Reuse never transfers the original assignment.
+
+### P10 · Evidence must be independently verifiable — Partial
+
+In the [Playground host](../examples/example-app/runtime/host.py), the host computes the expected answer from the admitted observation and binds it to the worker, assignment key and request ID. A publication attempt consumes that temporary record, even on rejection. The [binding tests](../examples/example-app/test/binding.test.mjs) check wrong workers, contradictions and replay.
+
+**Proposed:** preserve protected immutable snapshots or verifiable references with source, observation time, integrity evidence and the applicable rule version. Match review to risk. Prefer deterministic checks for explicit rules, independent source review for judgments and human approval where consequences warrant it. Agreement between models alone cannot establish correctness.
+
+### P11 · Verification and revalidation are distinct responsibilities — Partial
+
+Verify the claim against the observation the worker received. The [host](../examples/example-app/runtime/host.py) does this for bounded findings. A later move from east to west cannot make a correct historical observation wrong.
+
+**Proposed:** independently decide whether that observation can support today's task. Apply the stricter of the resource owner's and approved task's maximum ages, measured from observation. If the task requires a new lookup or the evidence is stale, check current authority before any new read. Reuse must never reset the observation time.
+
+## Information governance and confidentiality
+
+### P12 · Minimize disclosure — Partial
+
+The [protected tool](../authorization.py) filters provider output to an allowed field. The Guided stock worker still receives a count. **Proposed:** bind the quantity to the approved order and disclose only sufficiency when that answers the question. Letting a caller vary quantities can reveal the count through repeated comparisons.
+
+### P13 · Publication is independently authorized — Partial
+
+Distinguish provider access, release to the worker and publication of a finding. The [Playground publication check](../examples/example-app/runtime/host.py) requires matching evidence, a verified worker and successful assignment completion. It does not implement arbitrary third-party disclosure.
+
+**Proposed:** evaluate the specific recipient, purpose and derived finding separately. A sales representative could receive “sufficient stock for this order” without direct inventory access if policy permits. After worker revocation, any host disclosure requires separate authorization and must respect an explicit prohibition on publication.
+
+### P14 · Account for every observable response — Partial
+
+> **Confidentiality must account for everything a recipient can observe, including what the system refuses to say.**
+
+The [core](../authorization.py) uses generic external denials and [T8](../SPEC.md) checks restricted audit content. **Proposed:** compare what an unauthorized recipient observes when evidence exists versus when it is absent. Check response content, timing, errors, visible activity, provenance, freshness metadata and repeated queries. Redacted logs alone cannot establish resistance to inference.
+
+## Applying the principles
+
+Keep the authorization core portable. Use synthetic data and local inference by default. A2A, SPIFFE/SPIRE, Vault, Kubernetes and cloud services remain optional. Keep domain-specific rules in the relevant tool or application. Preserve auditable decisions without recording credentials or unrestricted provider payloads.
+
+For a change, identify the affected principles and a scenario that could disprove the claimed behavior. Check the actual effects at the boundary, including provider calls, disclosures and worker exit where relevant. Follow the [pitfalls guide](../PITFALLS.md#checks-and-maintenance) for regression evidence. Update status and links when behavior changes.
+
+Run the core suite from the repository root with `python3 -m unittest discover -s tests`. For the Playground, use the [setup instructions](../examples/example-app/README.md) and run `npm run guided` and `node --test test/binding.test.mjs test/run.test.mjs` in `examples/example-app`. These checks exercise local implementations. The proposed capabilities above still require their own acceptance tests.
