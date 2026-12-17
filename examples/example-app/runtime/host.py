@@ -40,8 +40,8 @@ class LabAuthority(Authority):
 
 # Each guided fixture fixes both the assignment scope and the independent answer check.
 FIXTURES = {
-    "release": {"a": ("build", "passed", lambda status: status == "passed"),
-                "b": ("backup", 32, lambda hours: hours <= 24)},
+    "release": {"a": ("build", "passed", lambda status: release.expected("build", status)),
+                "b": ("backup", 32, lambda hours: release.expected("backup", hours))},
     "order": {"a": ("stock", 2, lambda units: units >= 3),
               "b": ("pickup", 1, lambda slots: slots > 0)},
 }
@@ -171,7 +171,6 @@ class Host:
                 if self.port:
                     if self.tasks:
                         value = result["status"]
-                        expected = release.expected(resource, value)
                         failure = live.assess_release(session, channel, self.receive, resource, value, expected)
                     else:
                         failure = live.assess(session, channel, self.receive, result["region"])

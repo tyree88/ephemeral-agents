@@ -56,3 +56,30 @@ test('live release proposal, distinct verified specialists and publication', asy
   assert.deepEqual(events('published').map(e => e.request), requests)
   assert.ok(run.workers.a.finding && run.workers.b.finding)
 })
+
+test('live stale backup can only publish a hold or leave the review incomplete', async t => {
+  const run = new Investigation()
+  t.after(() => run.expire())
+  await run.begin('Synthetic', true, false, 'release')
+  const act = action => run.act(action, run.events.length)
+  assert.ok(await act('approve'))
+  assert.ok(await act('read'))
+  if (run.phase === 'partial') {
+    const issue = run.events.find(e => e.kind === 'inconclusive')
+    assert.equal(issue.alias, 'b')
+    assert.equal(issue.reason, 'contradiction')
+    assert.ok(await act('publishPeer'))
+    assert.equal(run.workers.b.finding, undefined)
+    assert.equal(run.phase, 'inconclusive')
+  } else {
+    assert.ok(await act('publish'))
+    assert.equal(run.workers.b.finding, false)
+  }
+  assert.equal(run.workers.a.finding, true)
+  assert.ok(await act('finish'))
+  for (const worker of Object.values(run.workers)) {
+    assert.equal(worker.reads, 1)
+    assert.equal(worker.releases, 1)
+    assert.equal(worker.execution, 'Exited')
+  }
+})

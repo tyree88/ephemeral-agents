@@ -35,7 +35,7 @@ Choose an **Example** before starting. Once the workers exit, **Next example** c
 | Release readiness | Check whether the build passed | Check whether the last backup is at most 24 hours old | Publish both. A stale backup holds the release even with a passing build |
 | Order fulfillment | Check for at least 3 units | Check for an open pickup slot today | Revoke during lookup. A pickup slot alone cannot confirm shipment |
 
-These are read-only exercises with synthetic data. Guided workers run deterministic checks. Only storage supports PostgreSQL and Live Qwen. For the other examples, the [host](runtime/host.py) gives each worker a different resource, fixes which field can leave the tool and independently checks the [worker’s answer](runtime/agent.mjs). A negative finding counts as a result. A withheld finding leaves the review incomplete.
+These are read-only exercises with synthetic data. Guided workers run deterministic checks. Storage supports PostgreSQL. Storage and release readiness support Live Qwen. Order fulfillment remains Guided only. For the other examples, the [host](runtime/host.py) gives each worker a different resource, fixes which field can leave the tool and independently checks the [worker’s answer](runtime/agent.mjs). A negative finding counts as a result. A withheld finding leaves the review incomplete.
 
 1. Run both checks. Each worker has one read.
 2. Revoke A before publishing. Its pending finding stays private, but its earlier read still counts.
@@ -67,11 +67,24 @@ The last command starts the production build locally on ports 3111–3114 with s
 
 Use the [pinned Qwen3 0.6B instructions](../postgres/README.md#run-the-agent) from the repository root. Install llama-server and verify the model checksum. The Playground checks the file at `.scratch/qwen.gguf` or the absolute path in `EA_MODEL`. It starts its own loopback model server. There is no hosted inference or automatic download.
 
-Select **Live Qwen**, then **Original row** or **Changed row**. The live run requires Docker. The changed fixture moves alpha from east to north. The list-only planner proposes a review. The example requests two workers for comparison. Each specialist asks Qwen to select a tool and assess an admitted result. Python checks the answer against the same lookup before publication. Missing weights, malformed calls or timeouts make the run inconclusive. End the run to switch modes.
+### Release readiness
+
+Select **Release readiness** and **Live Qwen**. This path needs no Docker. The host gives the model only the names of the two required checks for discovery. A valid proposal must include both exactly once. You approve the pair together. The host binds each worker to its own assignment and serializes their reads.
+
+- Start with **24-hour backup**. Approve both, run both checks and choose **Publish both** when both answers are verified. Exactly 24 hours meets the limit.
+- Repeat with **32-hour backup**. A correct negative answer yields a verified hold. If Qwen claims that the backup is fresh, the host withholds that answer. Choose **Publish verified finding** to keep the build result. The review remains inconclusive. No deployment occurs.
+- A local model error leaves the independent peer eligible to finish. Loss of shared authority stops the run. Inspect the event history to distinguish a denied read, a released value and a published finding.
+
+Run `npm run eval:release` for a direct model probe without workers. In one pinned Qwen3 0.6B run, 10 of 14 answers matched the host rule. Both prompts misclassified 32 hours. Business wording also missed 25 and 48 hours. This small fixture measures prompt sensitivity. The [relay tests](test/relay.py) independently inject a wrong answer and prove the host refuses publication. The [live tests](test/live.mjs) accept either a verified hold or an isolated contradiction for the stale backup.
+
+### Storage review
+
+Select **Live Qwen**, then **Original row** or **Changed row**. Live storage requires Docker. The changed fixture moves alpha from east to north. The list-only planner proposes a review. The example requests two workers for comparison. Each specialist asks Qwen to select a tool and assess an admitted result. Python checks the answer against the same lookup before publication. Missing weights, malformed calls or timeouts make the run inconclusive. End the run to switch modes.
 
 From the example directory, run the headless evaluation and the combined browser suite after building.
 
 ```sh
+npm run build
 npm run live
 PLAY_DB=1 PLAY_LIVE=1 npm run browser
 ```

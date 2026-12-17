@@ -245,3 +245,79 @@ test('replay shows revocation before withholding and preserves an incomplete rev
   await expect(page.locator('.outcome')).toHaveCount(0)
   await expect(page.getByLabel('Next example')).toHaveValue('order')
 })
+
+for (const [index, variant] of ['hold', 'contradiction', 'missing_weights', 'live'].entries()) {
+  test('release review with ' + variant, async ({ page }) => {
+    test.skip(variant === 'live' && !process.env.PLAY_LIVE, 'Needs local Qwen')
+    test.setTimeout(90000)
+    if (variant === 'contradiction') await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(variant === 'live' ? '/' : 'http://127.0.0.1:' + (3115 + index))
+    await page.getByRole('combobox', { name: 'Example' }).selectOption('release')
+    await click(page, 'Live Qwen')
+    await expect(page.locator('h1')).toHaveText('Release readiness')
+    if (variant === 'live') await page.getByLabel('Test data').selectOption('QwenFresh')
+    await click(page, 'Start investigation')
+    if (variant === 'missing_weights') {
+      await expect(page.getByRole('status').filter({ hasText: 'local Qwen file is missing' })).toBeVisible()
+      await click(page, 'End run')
+      await expect(page.locator('.statbar')).toContainText('Reads 0')
+      return
+    }
+    await click(page, 'Approve both')
+    await click(page, 'Run both checks')
+    await expect(page.locator('.statbar')).toContainText('Reads 2', { timeout: 60000 })
+    await page.reload()
+    await expect(page.locator('h1')).toHaveText('Release readiness')
+    if (variant === 'contradiction') {
+      await expect(page.locator('.guide')).toContainText('conflicted with the authorized evidence')
+      await click(page, 'Publish verified finding')
+      await expect(page.locator('.guide')).toContainText('Review inconclusive')
+      await expect(page.locator('.outcome')).toHaveCount(0)
+      await expect(page.locator('.worker').first()).toContainText('Build passed')
+      await click(page, 'End run')
+    } else {
+      await click(page, 'Publish both')
+      await expect(page.locator('.outcome')).toContainText(variant === 'hold' ? 'Hold the release' : 'Both release checks passed')
+      await click(page, 'Stop workers')
+    }
+    const trace = (await page.locator('pre').allTextContents()).map(line => JSON.parse(line)).reverse()
+    const requests = kind => trace.filter(e => e.kind === kind).map(e => e.request)
+    const reads = requests('lookup')
+    expect(reads).toHaveLength(2)
+    expect(new Set(reads).size).toBe(2)
+    expect(requests('selected')).toEqual(reads)
+    expect(requests('released')).toEqual(reads)
+    expect(requests('assessed')).toEqual(variant === 'contradiction' ? reads.slice(0, 1) : reads)
+    expect(requests('published')).toEqual(requests('assessed'))
+    expect(requests('exited')).toHaveLength(2)
+    expect(JSON.stringify(trace)).not.toMatch(/handle|prompt|password|gguf|"status":|127.0.0.1/)
+  })
+}
+
+test('live 32-hour review never presents a stale backup as fresh', async ({ page }) => {
+  test.skip(!process.env.PLAY_LIVE, 'Needs local Qwen')
+  test.setTimeout(90000)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  await click(page, 'Live Qwen')
+  await page.getByRole('combobox', { name: 'Example' }).selectOption('release')
+  await click(page, 'Start investigation')
+  await click(page, 'Approve both')
+  await click(page, 'Run both checks')
+  const publish = page.getByRole('button', { name: /^Publish (both|verified finding)$/ })
+  await expect(publish).toBeEnabled({ timeout: 60000 })
+  const partial = await publish.innerText() === 'Publish verified finding'
+  await publish.click()
+  if (partial) {
+    await expect(page.locator('.guide')).toContainText('conflicted with the authorized evidence')
+    await expect(page.locator('.outcome')).toHaveCount(0)
+    await click(page, 'End run')
+  } else {
+    await expect(page.locator('.outcome')).toContainText('Hold the release')
+    await click(page, 'Stop workers')
+  }
+  await expect(page.locator('.worker').first()).toContainText('Build passed')
+  await expect(page.locator('.statbar')).toContainText('Reads 2')
+  await expect(page.locator('.statbar')).toContainText(partial ? 'Findings 1' : 'Findings 2')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})

@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import release
 from pathlib import Path
 
 from examples.delegation.planner import propose
@@ -49,6 +50,7 @@ def reason(error):
         return "invalid_selection"
     return "invalid_reply"
 
+
 def assess(session, channel, receive, region):
     if receive(channel) != {"compare": region}:
         raise ValueError("Unexpected assessment request")
@@ -63,8 +65,6 @@ def assess(session, channel, receive, region):
 
 
 def assess_release(session, channel, receive, resource, value, expected):
-    import release
-
     if receive(channel) != {"compare": value}:
         raise ValueError("Unexpected assessment request")
     try:

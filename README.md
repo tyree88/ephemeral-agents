@@ -74,7 +74,7 @@ npm run dev
 3. **Revoke A**, retry both checks, and watch **A** get denied (`0` new reads) while **B** completes.
 4. Click **Reapprove A** to see the same running worker resume with a fresh assignment.
 
-Switch **Example** between **storage region review**, **release readiness**, and **order fulfillment**, or toggle Docker PostgreSQL and **Live Qwen** (local LLM). See [Walkthrough & limits](examples/example-app/README.md) and the [Playground architecture diagram](docs/playground.svg).
+Switch **Example** between **storage region review**, **release readiness**, and **order fulfillment**, then try **Live Qwen** for storage or release readiness. Compare a 24-hour backup with a 32-hour backup and see whether the host can verify the answer. Only storage needs Docker for live runs. See [Walkthrough & limits](examples/example-app/README.md) and the [Playground architecture diagram](docs/playground.svg).
 
 ### 2. Zero-dependency offline check (Python 3.12 only)
 

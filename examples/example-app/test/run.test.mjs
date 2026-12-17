@@ -81,6 +81,8 @@ test('authority outage and secret host details cannot turn into approval or a ra
   await run.act('read', run.events.length)
   assert.equal(run.phase, 'unavailable')
   assert.equal(run.workers.a.reads, 0)
+  assert.equal(run.workers.b.reads, 0)
+  assert.equal(run.events.some(e => e.kind === 'published'), false)
   assert.doesNotMatch(JSON.stringify(run.events), /sentinel/)
   await run.expire()
 })
