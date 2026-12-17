@@ -38,3 +38,21 @@ test('local Qwen checks an independently approved backup at the threshold', asyn
   assert.ok((await host.command('publish', { ...task, request: result.request, claim: result.finding })).published)
   assert.equal(await host.stop('b'), 0)
 })
+
+test('live release proposal, distinct verified specialists and publication', async t => {
+  const run = new Investigation()
+  t.after(() => run.expire())
+  await run.begin('Synthetic', true, false, 'release', true)
+  assert.equal(run.phase, 'proposal', run.events[0].reason)
+  for (const action of ['approve', 'read', 'publish', 'finish']) {
+    assert.ok(await run.act(action, run.events.length), run.phase)
+  }
+  const events = kind => run.events.filter(e => e.kind === kind)
+  for (const kind of ['bound', 'selected', 'lookup', 'released', 'assessed', 'published', 'exited']) {
+    assert.deepEqual(events(kind).map(e => e.alias), ['a', 'b'], kind)
+  }
+  const requests = events('lookup').map(e => e.request)
+  assert.equal(new Set(requests).size, 2)
+  assert.deepEqual(events('published').map(e => e.request), requests)
+  assert.ok(run.workers.a.finding && run.workers.b.finding)
+})

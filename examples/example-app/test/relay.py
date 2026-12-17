@@ -14,6 +14,13 @@ from live import ModelError
 
 
 class EvaluationTests(unittest.TestCase):
+    def test_discovery_is_limited_to_complete_public_inventory(self):
+        with patch("live.Session") as session:
+            for names in [["build", "build"], ["build", "stock"], ["unknown"], ["build"], ["build", "backup"]]:
+                session.ask.return_value = {"content": json.dumps(names)}
+                self.assertEqual(release.propose(session, ["build", "backup"]), names == ["build", "backup"])
+            self.assertFalse(release.propose(session, ["build"]))
+
     def test_reference_and_constant_answer(self):
         for resource, values in evaluate.CASES.items():
             for bad in (None, -1, True, 2.5, "unknown"):

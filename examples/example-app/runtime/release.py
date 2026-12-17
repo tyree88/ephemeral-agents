@@ -1,6 +1,9 @@
 """Host-owned release predicates and bounded model questions."""
 
+import json
+
 from examples.delegation.reasoning import ModelError
+from examples.postgres.agent import unique_fields
 
 
 def expected(resource, value):
@@ -32,9 +35,6 @@ def assess(session, resource, value, wording):
 
 
 def select(session, resource):
-    import json
-    from examples.postgres.agent import unique_fields
-
     tool = {"type": "function", "function": {
         "name": "read_status", "description": "Read one release check.",
         "parameters": {"type": "object", "properties": {
@@ -51,3 +51,23 @@ def select(session, resource):
         return args
     except (ValueError, TypeError, KeyError, IndexError):
         raise ModelError("Invalid or missing tool call") from None
+
+
+def propose(session, inventory):
+    """Only a complete proposal over the public inventory can reach the owner."""
+    reply = session.ask("Return only a JSON array of strings.",
+                        "Which checks are required for a release? List every supplied name exactly once: "
+                        + ", ".join(inventory) + ".")
+    text = reply.get("content")
+    if reply.get("tool_calls") or not isinstance(text, str):
+        return False
+    text = text.strip()
+    if text.startswith("```json\n") and text.endswith("\n```"):
+        text = text[8:-4]
+    try:
+        names = json.loads(text)
+    except ValueError:
+        return False
+    return (isinstance(names, list) and len(names) == len(inventory)
+            and all(type(name) is str for name in names)
+            and set(names) == set(inventory) == {"build", "backup"})

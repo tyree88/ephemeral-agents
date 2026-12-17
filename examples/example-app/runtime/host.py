@@ -226,6 +226,13 @@ def main(path):
         if "--live" in sys.argv:
             if sys.argv[2] == "release":
                 port, error = live.start_model(cleanup)
+                if not error:
+                    inventory = [task[0] for task in FIXTURES["release"].values()]
+                    try:
+                        if not release.propose(live.Session(port), inventory):
+                            error = "no_proposal"
+                    except live.ModelError as exc:
+                        error = live.reason(exc)
             else:
                 port, error = live.start(cleanup)
             if error:
