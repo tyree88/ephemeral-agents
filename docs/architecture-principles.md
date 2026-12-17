@@ -204,6 +204,14 @@ Choose cryptographic protection for the lifetime of the secret or evidence and t
 
 For signed evidence, preserve the original signed material, format version, algorithm and key identifier. Apply trusted verification policy independently of the record's claims. Test a rotation with historical evidence, a new signing key and a retired key. Verify permitted historical records, reject unauthorized new use of the retired key and report unverifiable evidence explicitly. Migration must preserve provenance without restoring expired authority.
 
+### P27 · Verify authorization history according to resource sensitivity and trust boundaries — Proposed
+
+Use verified event history to reconstruct assignment state. If the reconstruction disagrees with stored state, preserve both accounts and block affected reads and releases until reconciliation. If the affected scope is unknown, block the whole authority. Reconciliation must never revive an old grant.
+
+For [Milestone 7](https://github.com/tyree88/ephemeral-agents/issues/111), verify event order, transitions and agreement with stored assignments locally on one trusted host. Test both directions of an active/cancelled conflict. Neither may produce a provider call or disclose a pending result. After restart require fresh execution authentication and owner approval, even when the records agree.
+
+Restoring an older snapshot can remove a cancellation from both records while leaving them consistent. Local checks cannot establish that the latest events survived. Longer term, trusted policy determines what evidence is required based on resource sensitivity and whether work crosses organizational boundaries. When policy requires an independent checkpoint, test a snapshot older than that checkpoint and an unavailable checkpoint. Deny affected operations in both cases.
+
 ## Applying the principles
 
 Keep the authorization core portable. Use synthetic data and local inference by default. A2A, SPIFFE/SPIRE, Vault, Kubernetes and cloud services remain optional. Keep domain-specific rules in the relevant tool or application. Preserve auditable decisions without recording credentials or unrestricted provider payloads.
