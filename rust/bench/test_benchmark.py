@@ -1,4 +1,4 @@
-"""Opt-in controls for the measurement and report. No timing assertions."""
+"""Deterministic controls for the measurement and report. No timing assertions."""
 from contextlib import redirect_stdout
 from fractions import Fraction
 from io import StringIO
@@ -7,7 +7,7 @@ import sys
 import unittest
 
 from report import assess, collect, tables, validate
-from workload import PENDING, SAMPLES, WARMUP, percentiles, schedule, track_engine
+from workload import EXPIRE, PENDING, SAMPLES, WARMUP, percentiles, schedule, track_engine
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
@@ -42,6 +42,30 @@ class BenchmarkTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "engine call count"):
             check(1, 1)
 
+    def test_exact_expiry_requires_the_frozen_clock_and_deadline(self):
+        # Each case actually expires. Equal outcomes alone cannot prove equal work.
+        for issued, duration, now in [(0, 1, 1), (0, 1, 2), (0, 2, 2), (1, 1, 2)]:
+            with self.subTest(issued=issued, duration=duration, now=now):
+                lab = Scenario(now=issued)
+                auth = Authority({(lab.owner, "worker", "alpha")}, lab.clock)
+                handle = auth.approve(lab.owner, worker="worker", recipient="worker",
+                                      resource="alpha", action="metadata.read",
+                                      duration=duration, request_key="expiry")
+                lab.now = now
+                message = dict(handle=handle, action="metadata.read", resource="alpha")
+                with self.assertRaises(PermissionError):
+                    MetadataTool(auth, lambda _: "worker", lab.metadata).invoke(object(), message)
+                self.assertEqual(auth.events[-1]["reason"], "expired")
+                observations = [([[("worker", EXPIRE, message)]], [(1, None, None)])]
+                if (issued, duration, now) == (0, 1, 1):
+                    verify(auth, lab, observations)
+                    auth._assignments[handle].deadline = 2
+                    with self.assertRaisesRegex(RuntimeError, "deadline"):
+                        verify(auth, lab, observations)
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "time|deadline"):
+                        verify(auth, lab, observations)
+
     def test_actual_receipt_provider_and_audit_are_independent(self):
         lab = Scenario()
         auth = Authority({(lab.owner, "worker", "alpha")}, lab.clock)
@@ -55,6 +79,7 @@ class BenchmarkTests(unittest.TestCase):
             auth.close(lab.owner, handle, "cancelled")
             return result
 
+        lab.now = 1
         with self.assertRaises(PermissionError):
             MetadataTool(auth, lambda _: "worker", cancel).invoke(object(), message)
         work = [[("worker", PENDING, message)]]
@@ -66,6 +91,11 @@ class BenchmarkTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "unequal work"):
             verify(auth, lab, observations)
         lab.calls.pop()
+        for event in auth.events:
+            event["time"] += 1
+            with self.assertRaisesRegex(RuntimeError, "time"):
+                verify(auth, lab, observations)
+            event["time"] -= 1
         auth.events[-1]["requested_resource"] = None
         with self.assertRaisesRegex(RuntimeError, "decision mismatch"):
             verify(auth, lab, observations)

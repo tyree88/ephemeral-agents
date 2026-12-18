@@ -79,19 +79,19 @@ class AuthorizationCases:
 
     def test_owner_scoped_retries(self):
         first = self.auth.approve(self.owner, **EXAMPLE)
-        self.assertEqual(first, self.auth.approve(self.owner, **EXAMPLE))
-        self.assertNotEqual(first, self.auth.approve("backup", **EXAMPLE))
+        self.assertTrue(first == self.auth.approve(self.owner, **EXAMPLE), "retry changed handle")
+        self.assertTrue(first != self.auth.approve("backup", **EXAMPLE), "owners shared a handle")
         beta = dict(EXAMPLE, resource="beta")
         with self.assertRaises(ValueError):
             self.auth.approve(self.owner, **beta)
         other = self.auth.approve(self.owner, **dict(beta, request_key="second"))
-        self.assertNotEqual(first, other)
+        self.assertTrue(first != other, "distinct approvals shared a handle")
 
     def test_new_approval_changes_scope_with_inventory_fixed(self):
         first = self.approval()
         self.denied(first, resource="beta")
         second = self.approval(resource="beta", request_key="review-2")
-        self.assertNotEqual(first, second)
+        self.assertTrue(first != second, "distinct scopes shared a handle")
         self.denied(second, resource="alpha")
         self.assertEqual(self.read(second, resource="beta"), {"region": "west"})
         self.assertEqual(self.read(first), {"region": "east"})
@@ -114,7 +114,7 @@ class AuthorizationCases:
     def test_shared_read_contract(self):
         handle = self.approval(duration=10)
         self.lab.now = 5
-        self.assertEqual(handle, self.approval(duration=10))
+        self.assertTrue(handle == self.approval(duration=10), "retry changed handle")
         self.assertEqual(sum(e["phase"] == "approve" for e in self.auth.events), 1)
         self.denied(handle, resource="beta")
         self.assertEqual(self.read(handle), {"region": "east"})
@@ -132,7 +132,7 @@ class AuthorizationCases:
     def test_retry_deadline_and_denial_order(self):
         handle = self.approval(duration=10)
         self.lab.now = 9
-        self.assertEqual(handle, self.approval(duration=10))
+        self.assertTrue(handle == self.approval(duration=10), "retry changed handle")
         self.assertEqual(self.read(handle), {"region": "east"})
         self.lab.now = 10
         self.denied(handle, caller=self.b)
@@ -176,7 +176,7 @@ class AuthorizationCases:
         timed = self.approval(request_key="timed")
         self.lab.now = 299
         self.read(timed)
-        self.assertEqual(timed, self.approval(request_key="timed"))
+        self.assertTrue(timed == self.approval(request_key="timed"), "retry changed handle")
         self.lab.now = 300
         self.denied(timed)
         self.assertEqual(self.auth.close(self.owner, timed, "completed"), "expired")
@@ -211,7 +211,7 @@ class AuthorizationCases:
         self.assertEqual(events[1]["principal"], self.a)
         self.assertEqual(events[-1]["reason"], "cancelled")
         for value in [handle, "synthetic-secret", "sensitive-input", "synthetic-private-field"]:
-            self.assertNotIn(value, json.dumps(events))
+            self.assertFalse(value in json.dumps(events), "audit included a sensitive value")
 
     def test_channel_identity_is_independent_of_handle(self):
         self.assertNotEqual(self.host.worker(self.a).instance_id, self.host.worker(self.b).instance_id)
@@ -391,7 +391,7 @@ class AuthorizationCases:
                          ("invoke", "deny", "malformed_request"))
         self.assertIsNone(event["time"])
         self.assertIsNone(event["assignment"])
-        self.assertNotIn(handle, json.dumps(event, allow_nan=False))
+        self.assertFalse(handle in json.dumps(event, allow_nan=False), "audit included a handle")
 
 
 class AuthorizationTests(AuthorizationCases, unittest.TestCase):
@@ -418,7 +418,7 @@ class ExistingAgentTests(unittest.TestCase):
         # Simulate only the retained history, with no live indexes.
         restarted = Authority(permissions, lab.clock)
         restarted._requests = original._requests.copy()
-        self.assertNotIn(handle, repr(restarted._requests))
+        self.assertFalse(handle in repr(restarted._requests), "receipt included a handle")
         with self.assertRaises(PermissionError):
             restarted.approve(lab.owner, **EXAMPLE)
         self.assertFalse(restarted.events)

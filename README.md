@@ -113,7 +113,7 @@ Try the [broken SDK example](rust/README.md#try-the-broken-sdk) to see what a cl
 
 ## What cancellation changes
 
-Redacted trace from [the cancellation test](tests/test_authorization.py#L179-L225) (two online workers, simulated clock, `metadata.read` on `alpha`, 300 s limit, no OAuth issuer required):
+The [cancellation sequence and its frozen control](https://github.com/tyree88/ephemeral-agents/blob/8aef6479461aac3ecea713ef9e91f40289900b52/tests/test_authorization.py#L233-L278) use two online workers, a simulated clock and a 300-second approval for `metadata.read` on `alpha`. The trace below needs no OAuth issuer.
 
 | Elapsed | Caller | Assignment | Decision | New provider calls |
 | ---: | --- | --- | --- | ---: |
@@ -123,7 +123,7 @@ Redacted trace from [the cancellation test](tests/test_authorization.py#L179-L22
 | 120 s | Worker B | 2 | Allow read and release | 1 |
 | 120 s | Worker A | 3 | Allow read and release | 1 |
 
-Checking only approval-time permissions makes **`1, 1, 1, 1`** calls across those four attempts; checking live assignments makes **`1, 0, 1, 1`**. The [in-flight test](tests/test_authorization.py#L226-L251) pauses mid-read to prove a second check withholds the result after cancellation, the [scope test](tests/test_authorization.py#L105-L117) verifies swapping `beta` for `alpha` adds `0` calls, and audit logs link decisions to provider calls by request ID without storing handles or payloads.
+Checking only approval-time permissions makes **`1, 1, 1, 1`** calls across those four attempts. Live checks make **`1, 0, 1, 1`**. The [in-flight cancellation test](https://github.com/tyree88/ephemeral-agents/blob/8aef6479461aac3ecea713ef9e91f40289900b52/tests/test_authorization.py#L280-L304) pauses a read and verifies that the second check withholds the result. The [scope test](https://github.com/tyree88/ephemeral-agents/blob/8aef6479461aac3ecea713ef9e91f40289900b52/tests/test_authorization.py#L157-L169) verifies that substituting `beta` for `alpha` adds zero calls. Request IDs link decisions to provider calls without recording handles or payloads.
 
 ---
 
@@ -135,7 +135,7 @@ Checking only approval-time permissions makes **`1, 1, 1, 1`** calls across thos
 | **Delegated review** | List-only discovery proposes `alpha` & `beta`; owner approves only `alpha` for specialists | Python 3.12 (Unix) | `python3 -m examples.delegation.demo` · [Guide](examples/delegation/README.md) · [Diagram](docs/delegation.svg) · [A2A follow-up](https://github.com/tyree88/ephemeral-agents/issues/20) |
 | **Model-driven delegation** | Local Qwen proposes targets; networkless specialist uses host relay before verified publish | Python 3.12, Docker, Qwen | `python3 -m examples.delegation.live --phase 3` · [Evaluation](examples/delegation/EVALUATION.md) · [Diagram](docs/model.svg) |
 | **Real PostgreSQL fixture** | Restricted SQL view counts `0` lookups after cancel while peer sees updated row | Python 3.12, Docker (opt. Qwen) | `examples/postgres/run.sh` / `examples/postgres/demo.sh` · [Quickstart](examples/postgres/README.md) · [Live trace](examples/postgres/README.md#observed-live-run) · [Qwen setup](examples/postgres/README.md#run-the-agent) · [Tests](examples/postgres/test_postgres.py) · [Diagram](docs/postgres.svg) |
-| **Docker container workers** | Same 16 core policy tests across isolated Linux containers | Python 3.12, Docker | `python3 -m unittest discover -s tests -p docker_suite.py -v` · [Suite](tests/docker_suite.py) |
+| **Docker container workers** | Shared authorization suite with isolated Linux workers | Python 3.12, Docker | `python3 -m unittest discover -s tests -p docker_suite.py -v` · [Suite](tests/docker_suite.py) |
 | **SPIFFE/SPIRE identity lab** | Certificate renewal keeps scope (`299 s`), while replacement workers are denied (`0` reads) | Docker (Linux) | `./lab/run.sh` · [Lab guide](lab/README.md) · [Lifecycle tests](lab/spire_cases.py) |
 
 ---
@@ -145,13 +145,13 @@ Checking only approval-time permissions makes **`1, 1, 1, 1`** calls across thos
 <details>
 <summary><b>Architecture & runtime comparison (Python vs. Docker vs. SPIFFE/SPIRE)</b></summary>
 
-All three launchers run **16 shared tests** against [the same approval](tests/approval.example.json), synthetic inventory, and [policy](authorization.py).
+All three launchers use [AuthorizationCases](https://github.com/tyree88/ephemeral-agents/blob/8aef6479461aac3ecea713ef9e91f40289900b52/tests/test_authorization.py#L16-L394), which currently defines **22 shared tests** against [the same approval](tests/approval.example.json), synthetic inventory and [policy](authorization.py). The [recorded launcher comparison](https://github.com/tyree88/ephemeral-agents/blob/db34781d4627f1368102416d7a59e3bbd08bd1fe/lab/README.md#L13-L17) covered **16 shared tests** plus launcher-specific checks. The totals below describe those runs.
 
 ![Three worker launchers use one metadata tool. SPIRE issues identities on the optional TLS path. The tool checks the host binding and the live assignment before reading storage and before returning the region.](docs/offline.svg)
 
 | Check | Python processes | Docker containers | SPIRE lab |
 | --- | --- | --- | --- |
-| Tests passed locally | 17 including binding | 17 including exit | 24 including TLS and lifecycle |
+| Historical local passes | 17 including binding | 17 including exit | 24 including TLS and lifecycle |
 | Caller proof | Pipe and live child | Stream and live container ID | Mutual TLS, private socket and live child |
 | B presents A's handle | Deny, zero reads | Deny, zero reads | Deny, zero reads |
 | Fresh approval on fixed inventory | Only `beta` | Only `beta` | Only `beta` |
