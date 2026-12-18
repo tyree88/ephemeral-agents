@@ -88,3 +88,15 @@ A later commissioning example may let a list-only agent request a review under a
 | T9 | The test-only snapshot admits a stale read while live authorization denies it | Repeat the comparison with the live SQLite authority |
 
 Memory loses history at restart. SQLite recovery is planned for one trusted host. A receipt never grants access. The host resolves identity and current state independently at invocation and release, orders transitions and mediates disclosure. [Rust decision parity](https://github.com/tyree88/ephemeral-agents/issues/118) checks individual decisions. A future Rust host must repeat these public effects and the [recovery walkthrough](https://github.com/tyree88/ephemeral-agents/issues/114) before claiming SQLite support. Keep the Python suite runnable without Cargo.
+
+### PA3 · Atomic approval on one host
+
+[Issue #108](https://github.com/tyree88/ephemeral-agents/issues/108) adds a [private SQLite approval fixture](_sqlite_approval.py). Run `python3 -B -m unittest discover -s tests -p test_sqlite_approval.py -v`. The host commits the assignment, owner-scoped retry mapping and versioned approval event before issuing a handle. A retry within the same host returns the original handle without extending the deadline. A new host has no live binding for that receipt.
+
+Use a trusted local file and synthetic aliases. The database contains restricted scope and a SHA-256 digest of the retry key. A digest permits correlation and guessing of predictable keys. It is neither a secret nor a credential. Only the host may read these records. Keep keys, references, generations and journal details out of the [Rust M2 decision inputs](https://github.com/tyree88/ephemeral-agents/issues/119). Exclusive startup and history verification remain pending. The default authority remains in memory.
+
+### PA4 · Order closure against each protected read
+
+[Issue #109](https://github.com/tyree88/ephemeral-agents/issues/109) exercises the private fixture through the metadata tool. Run `python3 -B -m unittest discover -s tests -p test_sqlite_authorization.py -v`. Each phase matches the current row against the live execution binding and approved scope inside a separate write transaction. The provider runs outside both transactions. A committed cancellation during lookup permits one provider call and blocks release. A cancellation after authorized release cannot recall the result.
+
+The first terminal transition and its event commit together. A denied read can still commit expiry. A failed terminal write blocks the current host. Invocation and release records are still in memory. [PA5](https://github.com/tyree88/ephemeral-agents/issues/110) covers their durability and unconfirmed revocation. This fixture assumes one host with a trusted clock and storage and has no public startup path.
