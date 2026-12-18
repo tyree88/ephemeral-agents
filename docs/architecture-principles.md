@@ -1,6 +1,6 @@
 # Foundational architectural principles
 
-The organization sets the objective, permitted actions and limits. An agent may choose how to work within those limits. A trusted host checks each protected action, verifies the evidence and decides what may be disclosed. A worker can stay alive after losing access. A responsibility may continue after a worker exits, but a new execution must establish its own authority.
+The design gives the organization control over objectives, permitted actions and limits. Within those limits an agent should be free to choose how to work. A trusted host checks each protected action, verifies the evidence and decides what may be disclosed. A worker can stay alive after losing access. A responsibility may continue after a worker exits, but a new execution must establish its own authority.
 
 Use these principles when designing a change or reviewing a claim. The [architecture requirements](../ARD.md) define the trust boundary and decision rules. The [specification](../SPEC.md) defines observable checks. Use the [domain vocabulary](../CONTEXT.md) consistently.
 
@@ -8,7 +8,7 @@ Use these principles when designing a change or reviewing a claim. The [architec
 
 ## How to read this register
 
-Of the 45 principles, **5 are implemented locally**, **21 have partial coverage** and **19 are proposals**. These counts describe the scope of each claim. They are not a progress score.
+Of the 45 principles, **5 are implemented locally**, **21 have partial coverage** and **19 are proposals**. Each status applies only to the named behavior and deployment.
 
 The baseline is [merged revision 6ccf09f](https://github.com/tyree88/ephemeral-agents/commit/6ccf09f0734e72078c545847950e1da7d43609b4). Read P01 with [P37](#p37) for the division between an agent's choices and the organization's authority. Start with [P29](#p29) for the next experiment. [Verification and open questions](#verification-and-open-questions) connects the design to reproducible checks.
 
@@ -23,7 +23,7 @@ The baseline is [merged revision 6ccf09f](https://github.com/tyree88/ephemeral-a
 
 ### Stable identifiers
 
-Keep P01–P36 as used by the original PR and M7 issues. The table maps every lettered working ID to its permanent number. Cite the number and title when referring to an earlier discussion. New principles receive the next unused number. Retire an obsolete ID with a pointer to its successor and never recycle it.
+The earlier PR numbered P01–P28 and P30–P36. Those identifiers retain their meanings. The working draft filled the gap with P29 on voluntary minimization. The table maps every lettered working ID to its permanent number. Cite the number and title when referring to an earlier discussion. New principles receive the next unused number. Retire an obsolete ID with a pointer to its successor and never recycle it.
 
 | Working ID | Permanent ID | Distinction |
 | --- | --- | --- |
@@ -419,6 +419,8 @@ Start with explicitly approved transformations. Bind the decision to the source 
 
 Test a specialist proposing an availability answer from a confidential stock count. Permit only the approved Boolean for the authorized order and recipient. Reject a self-declared public label, an added count or reuse for another purpose. Withdraw permission after verification and confirm that the correct answer is withheld.
 
+## Agency, discovery and justification
+
 <a id="p37"></a>
 
 ### P37 · Agency belongs to the agent. Authority originates with the organization. — Partial
@@ -428,8 +430,6 @@ An organization commissions an agent to pursue an objective within explicitly go
 **Local evidence.** P01 and P23 separate proposals from owner approval. The [authority](../authorization.py) requires the owner to close an assignment.
 
 **Still to prove.** An agent may request access under preapproved organizational policy and surrender its own assignment early. The trusted host must enforce both decisions. Define the commission before execution, including purpose, permissible evidence, completion criteria, audience, duration and resource limits. Preapproval can establish eligibility without issuing a standing grant. Under P06, surrender before the release decision must withhold a pending result while an independent assignment remains usable.
-
-## Agency, discovery and justification
 
 <a id="p38"></a>
 
@@ -481,6 +481,8 @@ Work may continue across executions. Suspend the affected participation until th
 
 Test a handoff while a reply awaits release. Reconnect the previous worker and verify that it cannot act through the relationship. Neither worker may use the old assignment. Withhold the queued reply unless a new disclosure decision permits delivery to the replacement. Confirm that the replacement can continue from an authorized summary without repeating completed work or reopening an expired relationship.
 
+## Activation and execution lifecycle
+
 <a id="p43"></a>
 
 ### P43 · Organizational responsibilities may outlive individual executions — Proposed
@@ -490,8 +492,6 @@ An organizational agent may maintain continuing responsibilities, governed knowl
 Policy may keep a worker running continuously or start a fresh worker when an event requires attention. The persistent identity identifies who is responsible even when no worker is running. An event may prompt the host to evaluate pending work. Neither the event nor the organizational identity authorizes an execution to read a message, use a tool or make a commitment. Apply P03, P06 and P42 in both modes.
 
 Test a specialist reply that arrives after the requesting worker exits. Deliver the event twice. Verify that a freshly bound worker can resume the obligation once, obtain only permitted context and use none of the previous worker’s assignments. Repeat with the relationship revoked before release. Withhold the reply and preserve the unresolved obligation for authorized review.
-
-## Activation and execution lifecycle
 
 <a id="p44"></a>
 
