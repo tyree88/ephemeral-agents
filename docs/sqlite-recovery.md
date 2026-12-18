@@ -20,7 +20,7 @@ On the M7 reference revision [db3bcfa](https://github.com/tyree88/ephemeral-agen
 
 ## Run the Playground check
 
-Use Node 26, npm and the same Python installation. Start the [local Playground](../README.md#try-it-locally) and open [Explore SQLite recovery](http://127.0.0.1:3100/recovery). Choosing this page opts into a separate synthetic owner session view. Opening the page alone starts no worker. The default investigation continues to use memory.
+Use Node 26, npm and the same Python installation. Start the [local Playground](../README.md#try-it-locally) and open [Explore SQLite recovery](http://127.0.0.1:3100/recovery). This owner view shares the Playground session but keeps its own history. Opening the page alone starts no worker. The default investigation continues to use memory.
 
 | Owner action | Provider reads in this step | Findings published | Check |
 | --- | ---: | ---: | --- |

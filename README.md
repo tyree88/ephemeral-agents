@@ -81,6 +81,8 @@ npm ci
 npm run dev
 ```
 
+If port 3100 is busy, use `PORT=3187 npm run dev` and open the same paths on port 3187.
+
 1. Open [the local Playground](http://127.0.0.1:3100) and click **Start investigation** (launches two independent workers, **Agent A** and **Agent B**, against the same resource).
 2. Approve both agents and run both checks.
 3. **Revoke A**, retry both checks, and watch **A** get denied (`0` new reads) while **B** completes.

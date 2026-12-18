@@ -69,7 +69,7 @@ npm run build
 PLAY_DB=1 npm run browser
 ```
 
-The last command starts the production build locally on ports 3111–3117 with separate test listeners for expiry, authority failure, unconfirmed shutdown and injected release assessments. Run `npm run browser` without PLAY_DB or PLAY_LIVE for offline cases only. No fault commands are accepted from the browser. Use `npm start` after a build to serve the application on port 3100.
+The last command starts the production build locally on ports 3111–3117 with separate test listeners for expiry, authority failure, unconfirmed shutdown and injected release assessments. Run `npm run browser` without PLAY_DB or PLAY_LIVE for offline cases only. The recovery page can trigger a fixed conflict on its own temporary copy. The browser cannot supply a fault, clock value or database path. Use `npm start` after a build to serve the application on port 3100.
 
 ## Live Qwen
 
