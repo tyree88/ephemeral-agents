@@ -5,7 +5,7 @@ import json
 import math
 import secrets
 import sqlite3
-from contextlib import closing
+from contextlib import closing, contextmanager
 from threading import RLock
 
 from authorization import Assignment, Authority, Request
@@ -50,8 +50,13 @@ class _SQLiteApprovals(Authority):
     """One instance per host generation. Open a separate connection per operation."""
 
     def __init__(self, path, permissions, clock, **options):
+        self._sample = None
+
         def checked_clock():
-            now = clock()
+            with self._lock:
+                if self._sample is not None:
+                    return self._sample
+                now = clock()
             if type(now) not in (float, int) or not math.isfinite(now):
                 raise _InvalidTime("Invalid authority time")
             return now
@@ -64,6 +69,16 @@ class _SQLiteApprovals(Authority):
         self._fenced = False
         with closing(self._connect()) as db:
             db.executescript(_SCHEMA)
+
+    @contextmanager
+    def _at(self, now):
+        # Caller holds the host lock. Reuse the transaction timestamp for
+        # the inherited engine and its trace, never across provider I/O.
+        self._sample = now
+        try:
+            yield
+        finally:
+            self._sample = None
 
     def _connect(self):
         db = sqlite3.connect(self.path, isolation_level=None)
@@ -97,7 +112,8 @@ class _SQLiteApprovals(Authority):
                 assignment = Assignment(owner, request, secrets.token_hex(12), deadline)
                 self._insert(db, assignment, digest, now)
 
-            self._record(assignment, owner, "approve", "approved", secrets.token_hex(12))
+            with self._at(now):
+                self._record(assignment, owner, "approve", "approved", secrets.token_hex(12))
             handle = secrets.token_urlsafe()
             self._assignments[handle] = assignment
             self._handles[assignment.reference] = handle
@@ -191,7 +207,8 @@ class _SQLiteApprovals(Authority):
                 self._fenced = True
                 raise
             assignment.state = state
-            self._record(assignment, owner, state, "approved", secrets.token_hex(12))
+            with self._at(now):
+                self._record(assignment, owner, state, "approved", secrets.token_hex(12))
             return state
 
     def authorize(self, worker, handle, action, resource, request_id, phase):
@@ -206,12 +223,14 @@ class _SQLiteApprovals(Authority):
                     assignment = self._refresh(db, handle)
                     active = assignment is not None and assignment.state == "active"
                     try:
-                        super().authorize(worker, handle, action, resource, request_id, phase)
+                        now = self.clock()
+                        with self._at(now):
+                            super().authorize(worker, handle, action, resource, request_id, phase)
                     except PermissionError:
                         # Propagating a denial inside the transaction would undo
                         # lazy expiry. Commit it before denying the caller.
                         if active and assignment.state == "expired":
-                            self._transition(db, assignment, "expired", self.clock())
+                            self._transition(db, assignment, "expired", now)
                     else:
                         return
             except _InvalidTime:

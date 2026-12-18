@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 from threading import Barrier
+from unittest.mock import Mock
 
 from _sqlite_approval import _SQLiteApprovals
 from scenario import LocalWorker
@@ -106,3 +107,18 @@ class SQLiteAuthorizationTests(AuthorizationCases, unittest.TestCase):
             self.read(handle)
         self.denied(handle)
         self.assertEqual(len(self.lab.calls), 1)
+
+    def test_expiry_and_audit_share_one_time_sample(self):
+        clock = Mock(return_value=0)
+        self.auth = _SQLiteApprovals(self.path, self.permissions, clock)
+        self.tool.authority = self.auth
+        handle = self.approval(duration=1)
+        clock.side_effect = [1, float("nan")]
+        self.denied(handle)
+        self.assert_history("expired", ["approve", "expired"])
+        self.assertEqual(self.auth.events[-1]["time"], 1)
+        self.assertEqual(clock.call_count, 2)
+        clock.side_effect = None
+        clock.return_value = 2
+        self.denied(handle)
+        self.assert_history("expired", ["approve", "expired"])
