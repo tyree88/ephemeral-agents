@@ -205,6 +205,8 @@ Run `cargo test --manifest-path rust/Cargo.toml --locked --offline` and `python3
 
 Follow [ADR 0001](docs/adr/0001-trusted-runtime.md) and the [predeclared v1 comparison](docs/rust-m4-comparison.md). Security and portability lead the decision. The current comparison measures a Python host with two decision engines.
 
+The [M4 results](docs/rust-m4-results.md) show matching observed behavior, ten performance passes and two inconclusive comparisons. The maintainer decision at #125 remains open.
+
 [GitHub milestone 11](https://github.com/tyree88/ephemeral-agents/milestone/11) · [RUST8 · #123](https://github.com/tyree88/ephemeral-agents/issues/123) · [RUST9 · #124](https://github.com/tyree88/ephemeral-agents/issues/124) · [RUST10 · #125](https://github.com/tyree88/ephemeral-agents/issues/125)
 
 **After M3.** Compare Python, native Rust and the Python-to-Rust call on identical allow, deny, expiry and mixed concurrent workloads. Separately time a complete protected read, including both checks. Record build profile, machine, sample counts, p50/p95/p99, throughput, memory, failures and clean-install cost. Measure cancellation under contention as well as successful calls.
