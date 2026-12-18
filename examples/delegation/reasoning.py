@@ -31,7 +31,7 @@ class Session:
         payload = {"messages": [{"role": "system", "content": system},
                                 {"role": "user", "content": question}]}
         if tool:
-            payload["tools"] = [TOOL]
+            payload["tools"] = [TOOL if tool is True else tool]
         start = time.monotonic()
         # One tool choice plus one finding, or two list-only discovery votes.
         if self.calls >= 2 or (tool and self.calls) or start >= self.deadline:

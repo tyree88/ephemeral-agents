@@ -81,6 +81,8 @@ test('authority outage and secret host details cannot turn into approval or a ra
   await run.act('read', run.events.length)
   assert.equal(run.phase, 'unavailable')
   assert.equal(run.workers.a.reads, 0)
+  assert.equal(run.workers.b.reads, 0)
+  assert.equal(run.events.some(e => e.kind === 'published'), false)
   assert.doesNotMatch(JSON.stringify(run.events), /sentinel/)
   await run.expire()
 })
@@ -129,4 +131,48 @@ test('shutdown awaits an in-flight turn before confirming exit', async () => {
   assert.equal(run.workers.a.execution, 'Exited')
   assert.equal(run.workers.b.execution, 'Exited')
   assert.equal(run.events.at(-1).phase, 'finished')
+})
+
+for (const failed of ['a', 'b']) {
+  for (const reason of ['invalid_selection', 'contradiction']) {
+    test('isolate ' + reason + ' from ' + failed + ' while its peer publishes', async t => {
+      const run = new Investigation()
+      t.after(() => run.expire())
+      await run.begin('Synthetic', false, false, 'release')
+      const act = action => run.act(action, run.events.length)
+      await act('approve')
+      // Inject only the inference outcome. Real guided workers provide the measured reads.
+      const read = run.host.read
+      run.mode = 'Qwen'
+      run.host.read = async (alias, ...args) => {
+        if (failed !== alias) return read(alias, ...args)
+        if (reason === 'invalid_selection') return { reads: 0, inference: reason }
+        return { ...await read(alias, ...args), inference: reason }
+      }
+      await act('read')
+      assert.equal(run.phase, 'partial')
+      assert.equal(run.workers[failed].reads, reason === 'contradiction' ? 1 : 0)
+      assert.equal(run.workers[failed].finding, undefined)
+      assert.equal(run.events.some(e => e.kind === 'published'), false)
+      await act('publishPeer')
+      assert.equal(run.phase, 'inconclusive')
+      assert.deepEqual(run.events.filter(e => e.kind === 'published').map(e => e.alias),
+        [failed === 'a' ? 'b' : 'a'])
+      assert.equal(await act('publishPeer'), false)
+    })
+  }
+}
+
+test('a verified negative holds a release and a denied proposal launches nothing', async t => {
+  const { outcome } = await import('../runtime/examples.mjs')
+  for (const approve of [false, true]) {
+    const run = new Investigation()
+    t.after(() => run.expire())
+    await run.begin('Synthetic', false, false, 'release')
+    for (const action of approve ? ['approve', 'read', 'publish'] : ['deny']) {
+      await run.act(action, run.events.length)
+    }
+    if (approve) assert.match(outcome(run.events.at(-1)), /Hold the release/)
+    else assert.deepEqual(run.events.map(e => e.kind), ['proposed', 'declined', 'checkpoint'])
+  }
 })

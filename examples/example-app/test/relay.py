@@ -8,7 +8,34 @@ from contextlib import ExitStack
 from unittest.mock import patch
 
 from host import Host
+import evaluate
+import release
 from live import ModelError
+
+
+class EvaluationTests(unittest.TestCase):
+    def test_discovery_is_limited_to_complete_public_inventory(self):
+        with patch("live.Session") as session:
+            for names in [["build", "build"], ["build", "stock"], ["unknown"], ["build"], ["build", "backup"]]:
+                session.ask.return_value = {"content": json.dumps(names)}
+                self.assertEqual(release.propose(session, ["build", "backup"]), names == ["build", "backup"])
+            self.assertFalse(release.propose(session, ["build"]))
+
+    def test_reference_and_constant_answer(self):
+        for resource, values in evaluate.CASES.items():
+            for bad in (None, -1, True, 2.5, "unknown"):
+                with self.assertRaises(ValueError):
+                    release.expected(resource, bad)
+            self.assertEqual([release.expected(resource, v) for v in values],
+                             [True, False] if resource == "build" else [True, True, False, False, False])
+        with patch("live.Session") as session:
+            session.return_value.ask.return_value = {"content": "True"}
+            rows = list(evaluate.evaluate(1))
+            self.assertEqual(len(rows), 14)
+            self.assertEqual([r["status"] for r in rows if r["value"] == 32], ["contradictory"] * 2)
+            session.return_value.ask.return_value = {"content": "maybe"}
+            self.assertEqual({r["status"] for r in evaluate.evaluate(1)}, {"invalid"})
+        self.assertEqual(len(list(evaluate.evaluate(None))), 14)
 
 
 class RelayTests(unittest.TestCase):
@@ -37,6 +64,43 @@ class RelayTests(unittest.TestCase):
         selected = self.exchange({"select": "alpha"})
         self.assertEqual(self.exchange(selected), {"region": "east"})
         return future
+
+    def test_verified_backup(self):
+        with ExitStack() as cleanup:
+            host = Host(None, cleanup, example="release")
+            host.channels["b"] = self.host.channels["a"]
+            self.host = host
+            host.port = 1
+            host.approve("b", "backup", "first")
+            def tool(name):
+                return {"tool_calls": [{"function": {"name": "read_status",
+                        "arguments": json.dumps({"resource": name})}}]}
+            self.model.ask.side_effect = [tool("build")]
+            future = self.pool.submit(host.read, "b", "first")
+            self.assertEqual(self.exchange({"select": "backup"}), {"inconclusive": True})
+            self.assertEqual(future.result()["reads"], 0)
+            for answer, failure in [("True", "contradiction"), ("maybe", "invalid_reply"), ("False", None)]:
+                self.model.ask.side_effect = [tool("backup"), {"content": answer}]
+                future = self.pool.submit(host.read, "b", "first")
+                request = self.exchange({"select": "backup"})
+                self.assertEqual(self.exchange(request), {"status": 32})
+                reply = self.exchange({"compare": 32})
+                result = future.result()
+                self.assertEqual(result["reads"], 1)
+                self.assertTrue(result["released"])
+                self.assertEqual(result.get("inference"), failure)
+                if failure:
+                    self.assertEqual(reply, {"inconclusive": True})
+                    with self.assertRaises(PermissionError):
+                        host.publish("b", "first", True, result["request"])
+                    stale = result["request"]
+            self.assertEqual(reply, {"finding": False})
+            with self.assertRaises(PermissionError):
+                host.publish("a", "first", False, result["request"])
+            self.assertTrue(host.publish("b", "first", False, result["request"])["published"])
+            for token in (stale, result["request"]):
+                with self.assertRaises(PermissionError):
+                    host.publish("b", "first", False, token)
 
     def test_disconnect_after_release(self):
         future = self.start()

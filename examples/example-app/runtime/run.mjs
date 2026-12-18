@@ -6,6 +6,7 @@ export const actions = {
   proposal: ['approve', 'deny'],
   ready: ['read', 'revoke', 'race'],
   raced: ['finish'],
+  partial: ['publishPeer', 'finish'],
   observed: ['revoke', 'publish'],
   revoked: ['retry'],
   compared: ['renew', 'finish'],
@@ -44,15 +45,19 @@ export class Investigation {
     return this.pending
   }
 
-  async prepare(provider = 'Synthetic', live = false, north = false, example = 'storage') {
+  openLive(options) { return openHost(options) }
+
+  async prepare(provider = 'Synthetic', live = false, north = false, example = 'storage', fresh = false) {
     this.example = example
     this.tasks = examples[example]
     this.provider = provider
     if (live) {
       this.mode = 'Qwen'
-      this.provider = 'PostgreSQL'
+      if (!['storage', 'release'].includes(example)) throw new Error('Unsupported live example')
+      const postgres = example === 'storage'
+      this.provider = postgres ? 'PostgreSQL' : 'Synthetic'
       try {
-        this.host = await openHost({ postgres: true, live: true, north })
+        this.host = await this.openLive({ example, postgres, live: true, north, fresh })
       } catch (error) {
         this.phase = error.inference ? 'inconclusive' : 'failed'
         this.emit(error.inference ? 'inconclusive' : 'failure', undefined, { reason: error.inference })
@@ -106,6 +111,7 @@ export class Investigation {
 
   async read(alias, checkpoint) {
     const worker = this.workers[alias]
+    delete worker.assessment
     const result = await this.host.read(alias, this.key(alias), this.tasks[alias].resource, checkpoint)
     this.claims.delete(alias)
     if (this.mode === 'Qwen') {
@@ -142,7 +148,10 @@ export class Investigation {
       this.emit('released', alias, result)
       const claim = this.example === 'storage' ? result.matchesEast : result.finding
       if (result.inference || typeof claim !== 'boolean') return this.inconclusive(alias, result)
-      if (this.mode === 'Qwen') this.emit('assessed', alias, { request: result.request })
+      if (this.mode === 'Qwen') {
+        worker.assessment = 'Verified'
+        this.emit('assessed', alias, { request: result.request })
+      }
       this.claims.set(alias, { claim, request: result.request })
     } else if (result.reason !== 'cancelled') {
       throw new Error('Unexpected denial')
@@ -150,9 +159,10 @@ export class Investigation {
   }
 
   inconclusive(alias, result) {
-    this.phase = 'inconclusive'
+    this.workers[alias].assessment = 'Inconclusive'
     this.emit('inconclusive', alias, { request: result.request, reason: result.inference || 'invalid_reply' })
-    throw new Error('Inconclusive model decision')
+    // A bad individual assessment leaves the other worker's assignment intact.
+    this.incomplete = true
   }
 
   terminal(alias, state) {
@@ -241,12 +251,16 @@ export class Investigation {
           await this.read('a', 'afterSQL')
           await this.read('b')
           await this.publish('b')
-          this.phase = 'raced'
+          this.phase = this.incomplete ? 'inconclusive' : 'raced'
           break
         case 'read':
           await this.read('a')
           await this.read('b')
-          this.phase = 'observed'
+          this.phase = this.incomplete ? (this.claims.size ? 'partial' : 'inconclusive') : 'observed'
+          break
+        case 'publishPeer':
+          for (const alias of this.claims.keys()) await this.publish(alias)
+          this.phase = 'inconclusive'
           break
         case 'revoke':
           await this.revoke('a')
@@ -257,7 +271,7 @@ export class Investigation {
           await this.read('a')
           await this.read('b')
           await this.publish('b')
-          this.phase = 'compared'
+          this.phase = this.incomplete ? 'inconclusive' : 'compared'
           break
         case 'renew':
           await this.grant('a')
@@ -266,12 +280,12 @@ export class Investigation {
         case 'readAgain':
           await this.read('a')
           await this.publish('a')
-          this.phase = 'delivered'
+          this.phase = this.incomplete ? 'inconclusive' : 'delivered'
           break
         case 'publish':
           await this.publish('a')
           await this.publish('b')
-          this.phase = 'delivered'
+          this.phase = this.incomplete ? 'inconclusive' : 'delivered'
           break
         case 'finish':
           await this.finish()

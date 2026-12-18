@@ -141,6 +141,17 @@ Use the [parent issue](https://github.com/tyree88/ephemeral-agents/issues/1) for
 | PLAY5 | [#94](https://github.com/tyree88/ephemeral-agents/issues/94) | Live browser comparison and model errors | #87 |
 | BYO9 | [#88](https://github.com/tyree88/ephemeral-agents/issues/88) | Clean reproduction, review and documentation | #87, #94 |
 
+### LVR · Live Agent Reasoning & Verified Decisions
+
+| ID | Issue | Observable result | Depends |
+| --- | --- | --- | --- |
+| LVR1 | [#96](https://github.com/tyree88/ephemeral-agents/issues/96) | Measure release rule contradictions across wording variants | #94 |
+| LVR2 | [#97](https://github.com/tyree88/ephemeral-agents/issues/97) | Verify one backup finding against released evidence | #96 |
+| LVR3 | [#98](https://github.com/tyree88/ephemeral-agents/issues/98) | Let the independent peer finish after a model error | #97 |
+| LVR4 | [#99](https://github.com/tyree88/ephemeral-agents/issues/99) | Distinguish a verified hold from an inconclusive review in the browser | #98 |
+
+Pause for review before [order fulfillment](https://github.com/tyree88/ephemeral-agents/issues/100).
+
 ### C · Optional WAG experiment
 
 | Issue | ID | Depends | Change | Pass condition |

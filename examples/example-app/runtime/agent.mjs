@@ -19,12 +19,13 @@ const checks = {
   pickup: slots => z.int().nonnegative().parse(slots) > 0,
 }
 
-export async function checkStatus(lookup, selection) {
+export async function checkStatus(lookup, selection, assess) {
   const schema = z.strictObject({ resource: z.enum(Object.keys(checks)) })
   const statusTool = tool({ description: 'Read one operational status.', inputSchema: schema, execute: lookup })
   const input = schema.parse(selection)
   const reply = await statusTool.execute(input, { toolCallId: crypto.randomUUID(), messages: [] })
   if (reply.denied === true) return { denied: true }
+  if (assess) return assess(reply.status)
   return { finding: checks[input.resource](reply.status) }
 }
 
