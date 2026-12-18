@@ -144,12 +144,13 @@ class Authority:
         if type(reason) is not str or type(expire) is not bool:
             return "authority_unavailable"
         if not expire and reason in {
-            "unknown_assignment", "wrong_recipient", "wrong_worker", "cancelled",
-            "completed", "outside_assignment", "invalid_time", "invalid_assignment",
+            "unknown_assignment", "wrong_recipient", "wrong_worker",
+            "outside_assignment", "invalid_time", "invalid_assignment",
         }:
             return reason
-        if reason == "expired" and not expire:
-            return "expired" if assignment and assignment.state == "expired" else "authority_unavailable"
+        if not expire and reason in {"cancelled", "completed", "expired"}:
+            # Only the host can confirm that authority has already ended.
+            return reason if assignment and assignment.state == reason else "authority_unavailable"
 
         # Only these two results can enable a read or change live state.
         # Reject contradictory facts without retrying the decision in Python.
@@ -212,6 +213,8 @@ class MetadataTool:
             not isinstance(message, dict)
             or set(message) != {"handle", "action", "resource"}
             or not all(type(value) is str for value in message.values())
+            # JSON may decode an unpaired surrogate that cannot cross the UTF-8 boundary.
+            or any(re.search(r"[\ud800-\udfff]", value) for value in message.values())
         ):
             self.authority.record_denial("invoke", "malformed_request", request_id)
             raise PermissionError("Access denied")

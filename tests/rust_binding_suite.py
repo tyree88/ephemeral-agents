@@ -72,7 +72,7 @@ class RustAuthorizationTests(AuthorizationCases, unittest.TestCase):
                     reply = self.host.worker(caller).invoke(tool, message)
                 except PermissionError as error:
                     reply = str(error)
-                observations.append((reply, len(lab.calls), auth._assignments[handle].state))
+                observations.append((reply, len(lab.calls)))
 
             # Normalize only random IDs. Preserve correlations across both phases.
             ids = {}
@@ -88,15 +88,14 @@ class RustAuthorizationTests(AuthorizationCases, unittest.TestCase):
             rust = exercise(self.auth, self.lab)
         lab = Scenario()
         self.assertEqual(rust, exercise(Authority(self.permissions, lab.clock), lab))
-        self.assertEqual([result for _, result in trace], [
-            ("approved", False), ("approved", False), ("wrong_worker", False),
-            ("expired", True), ("expired", False),
+        self.assertEqual([(args[-1][3], result) for args, result in trace], [
+            ("active", ("approved", False)), ("active", ("approved", False)),
+            ("active", ("wrong_worker", False)), ("active", ("expired", True)),
+            ("expired", ("expired", False)),
         ])
         self.assertEqual(rust[0], [
-            ({"region": "east"}, 1, "active"),
-            ("Access denied", 1, "active"),
-            ("Access denied", 1, "expired"),
-            ("Access denied", 1, "expired"),
+            ({"region": "east"}, 1), ("Access denied", 1),
+            ("Access denied", 1), ("Access denied", 1),
         ])
 
     def test_failed_decision_never_retries_or_discloses(self):
@@ -106,6 +105,7 @@ class RustAuthorizationTests(AuthorizationCases, unittest.TestCase):
             for bad in (
                 RuntimeError("sensitive-error"), None, "approved", ("approved", 0),
                 ("approved", True), ("expired", True), ("sensitive-error", False),
+                ("cancelled", False), ("completed", False), ("expired", False),
             ):
                 with self.subTest(phase=phase, bad=bad):
                     def faulty(current, *facts):
@@ -121,10 +121,10 @@ class RustAuthorizationTests(AuthorizationCases, unittest.TestCase):
                             self.read(handle)
                     self.assertEqual(len(self.lab.calls) - before, int(phase == "release"))
                     self.assertEqual(native.call_count, 1 if phase == "invoke" else 2)
-                    self.assertEqual(self.auth._assignments[handle].state, "active")
                     event = self.auth.events[-1]
                     self.assertEqual(event["phase"], phase)
                     self.assertEqual(event["reason"], "authority_unavailable")
+                    self.assertEqual(self.read(handle), {"region": "east"})
         self.assertNotIn("sensitive-error", json.dumps(self.auth.events))
 
     def test_specialist_launch_and_bind_stay_on_python(self):

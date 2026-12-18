@@ -363,6 +363,21 @@ class AuthorizationCases:
         self.assertEqual(self.auth.events[-1]["decision"], "deny")
         self.assertEqual(self.auth.events[-1]["reason"], "wrong_recipient")
 
+    def test_unpaired_surrogates_are_malformed_before_authorization(self):
+        handle = self.approval(duration=10)
+        self.denied(handle, resource="café")
+        self.assertEqual(self.auth.events[-1]["reason"], "outside_assignment")
+        for now in (9, 10):
+            self.lab.now = now
+            for field, value in (("action", "\ud800"), ("resource", "\udfff")):
+                with self.subTest(now=now, field=field):
+                    self.denied(handle, **{field: value})
+                    event = self.auth.events[-1]
+                    self.assertEqual(event["reason"], "malformed_request")
+                    self.assertIsNone(event["assignment"])
+        self.denied(handle)
+        self.assertEqual(self.auth.events[-1]["reason"], "expired")
+
 
 class AuthorizationTests(AuthorizationCases, unittest.TestCase):
     def launch(self, alias):
