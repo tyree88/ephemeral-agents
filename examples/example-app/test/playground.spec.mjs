@@ -308,6 +308,7 @@ test('live 32-hour review never presents a stale backup as fresh', async ({ page
   await expect(publish).toBeEnabled({ timeout: 60000 })
   const partial = await publish.innerText() === 'Publish verified finding'
   await publish.click()
+  console.log(partial ? '32h inconclusive — checking withheld contradiction' : '32h checking verified hold')
   if (partial) {
     await expect(page.locator('.guide')).toContainText('conflicted with the authorized evidence')
     await expect(page.locator('.outcome')).toHaveCount(0)

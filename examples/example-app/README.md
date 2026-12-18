@@ -35,7 +35,7 @@ Choose an **Example** before starting. Once the workers exit, **Next example** c
 | Release readiness | Check whether the build passed | Check whether the last backup is at most 24 hours old | Publish both. A stale backup holds the release even with a passing build |
 | Order fulfillment | Check for at least 3 units | Check for an open pickup slot today | Revoke during lookup. A pickup slot alone cannot confirm shipment |
 
-These are read-only exercises with synthetic data. Guided workers run deterministic checks. Storage supports PostgreSQL. Storage and release readiness support Live Qwen. Order fulfillment remains Guided only. For the other examples, the [host](runtime/host.py) gives each worker a different resource, fixes which field can leave the tool and independently checks the [worker’s answer](runtime/agent.mjs). A negative finding counts as a result. A withheld finding leaves the review incomplete.
+These are read-only exercises with synthetic data. Guided workers run deterministic checks. Storage supports PostgreSQL. All three examples support Live Qwen. For release and order reviews, the [host](runtime/host.py) gives each worker a different resource, fixes which field can leave the tool and independently checks the [worker’s answer](runtime/agent.mjs). A negative finding counts as a result. A withheld finding leaves the review incomplete.
 
 1. Run both checks. Each worker has one read.
 2. Revoke A before publishing. Its pending finding stays private, but its earlier read still counts.
@@ -67,6 +67,14 @@ The last command starts the production build locally on ports 3111–3117 with s
 
 Use the [pinned Qwen3 0.6B instructions](../postgres/README.md#run-the-agent) from the repository root. Install llama-server and verify the model checksum. The Playground checks the file at `.scratch/qwen.gguf` or the absolute path in `EA_MODEL`. It starts its own loopback model server. There is no hosted inference or automatic download.
 
+### Order fulfillment
+
+Choose **Order fulfillment** and **Guided** or **Live Qwen**. Select **Request 3 units** under **Test data**. Start the investigation, approve both workers, then run both checks. Stock has two units and pickup has one slot. When both findings verify, choose **Publish both**. The order cannot ship today. Nothing is ordered, reserved or shipped.
+
+Start a new run with **Request 2 units**. Stock now meets the request. Repeat with **Request 2 units · pickup closed** to see the independent pickup check block shipment. The host fixes each preset at startup. Refreshing restores that run. A model can propose the two listed checks and select a tool for its assignment. It cannot change the quantity, authorize a read or publish its answer.
+
+Try revoking A during a lookup. Check the journal for a read followed by revocation and a withheld result. B can still finish. Retrying A requires fresh approval to get a result. A missing finding leaves the decision inconclusive.
+
 ### Release readiness
 
 Select **Release readiness** and **Live Qwen**. This path needs no Docker. The host gives the model only the names of the two required checks for discovery. A valid proposal must include both exactly once. You approve the pair together. The host binds each worker to its own assignment and serializes their reads.
@@ -76,6 +84,8 @@ Select **Release readiness** and **Live Qwen**. This path needs no Docker. The h
 - A local model error leaves the independent peer eligible to finish. Loss of shared authority stops the run. Inspect the event history to distinguish a denied read, a released value and a published finding.
 
 Run `npm run eval:release` for a direct model probe without workers. In one pinned Qwen3 0.6B run, 10 of 14 answers matched the host rule. Both prompts misclassified 32 hours. Business wording also missed 25 and 48 hours. This small fixture measures prompt sensitivity. The [relay tests](test/relay.py) independently inject a wrong answer and prove the host refuses publication. The [live tests](test/live.mjs) accept either a verified hold or an isolated contradiction for the stale backup.
+
+Also try **25-hour backup** and **Failed build · 24-hour backup**. Each should hold the release for a different reason when both checks verify.
 
 ### Storage review
 
@@ -104,6 +114,23 @@ The browser shows the last confirmed state. Expand events to correlate the rando
 | A receives fresh approval and retries | 1 | Finding published |
 
 Both test rows produced five model tool selections, four assessments and two published findings per run on the local test machine. Both findings matched east on the original row and neither did on the changed row. These are bounded classification checks. They do not measure general investigation quality. Unlike the earlier [concurrency evaluation](../delegation/EVALUATION.md), both workers share one database. They have separate socket bindings. The supervisor serializes tool decisions.
+
+### Reproduce the M6 check
+
+From a clean checkout run `python3 -m unittest discover -s tests` at the root. In `examples/example-app` run `npm ci`, `npm run guided`, `npm test`, `npm run build` and `npm run browser` without weights or live flags. Then configure the pinned model and Docker as above and run these commands in sequence.
+
+```sh
+npm run eval:release
+npm run postgres
+npm run live
+PLAY_DB=1 PLAY_LIVE=1 npm run browser
+```
+
+In the [M6 run](https://github.com/tyree88/ephemeral-agents/pull/115), 58 core, 41 Node and 8 relay tests passed. Offline Chrome passed 19 and skipped 13 optional cases. The PostgreSQL test, 9 live tests and all 32 full browser cases passed with zero failures or skips in the full run. Docker container and network IDs matched before and after.
+
+- **Verified** — Live storage reflected both fixture regions. A 24-hour backup met the rule. Two units failed a three-unit request even with pickup available.
+- **Inconclusive** — In focused live and browser repeats, Qwen misclassified the 32-hour backup. The host withheld the contradiction. Only the verified build finding was published.
+- **Injected failures** — Controlled tests exercise contradictions, malformed replies and timeouts separately from model behavior. Passing a test can mean a decision was correctly withheld.
 
 ### What stays local
 

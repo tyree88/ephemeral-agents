@@ -64,6 +64,7 @@ test('live stale backup can only publish a hold or leave the review incomplete',
   const act = action => run.act(action, run.events.length)
   assert.ok(await act('approve'))
   assert.ok(await act('read'))
+  t.diagnostic(run.phase === 'partial' ? '32h inconclusive — checking withheld contradiction' : '32h checking verified hold')
   if (run.phase === 'partial') {
     const issue = run.events.find(e => e.kind === 'inconclusive')
     assert.equal(issue.alias, 'b')
