@@ -49,7 +49,7 @@ class SQLiteApprovalTests(unittest.TestCase):
 
         with patch.object(self.host, "_connect", simultaneous), ThreadPoolExecutor(2) as pool:
             handles = list(pool.map(lambda _: self.approve(), range(2)))
-        self.assertEqual(handles[0], handles[1])
+        self.assertTrue(handles[0] == handles[1])
         self.assertEqual(self.counts(), (1, 1, 1))
         row = self.db.execute("SELECT * FROM assignments JOIN retries USING(owner, reference)").fetchone()
         event = self.db.execute("SELECT * FROM events").fetchone()
@@ -61,7 +61,7 @@ class SQLiteApprovalTests(unittest.TestCase):
         for key in ("worker", "recipient", "action", "resource", "duration"):
             self.assertEqual(row[key], EXAMPLE[key])
         self.now += 10
-        self.assertEqual(self.approve(), handles[0])
+        self.assertTrue(self.approve() == handles[0])
         for change in ({"resource": "beta"}, {"duration": 1}):
             with self.assertRaises(ValueError):
                 self.approve(**change)
@@ -87,7 +87,7 @@ class SQLiteApprovalTests(unittest.TestCase):
                     mint.assert_not_called()
                 self.assertEqual(self.counts(), (0, 0, 0))
                 self.db.execute("DROP TRIGGER fail")
-        self.assertEqual(self.approve(), self.approve())
+        self.assertTrue(self.approve() == self.approve())
         self.assertEqual(self.counts(), (1, 1, 1))
 
     def test_deferred_constraint_failure_at_commit_never_mints(self):
@@ -105,7 +105,7 @@ class SQLiteApprovalTests(unittest.TestCase):
             mint.assert_not_called()
         self.assertEqual(self.counts(), (0, 0, 0))
         self.db.execute("DROP TRIGGER on_event")
-        self.assertEqual(self.approve(), self.approve())
+        self.assertTrue(self.approve() == self.approve())
         self.assertEqual(self.counts(), (1, 1, 1))
 
     def test_restart_cannot_rebind_prior_receipt(self):
@@ -118,7 +118,7 @@ class SQLiteApprovalTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.approve()
         self.assertEqual(self.counts(), (1, 1, 1))
-        self.assertNotEqual(self.approve(request_key="fresh"), old)
+        self.assertTrue(self.approve(request_key="fresh") != old)
         self.assertEqual(self.counts(), (2, 2, 2))
 
     def test_approval_requires_valid_time_and_scope(self):
