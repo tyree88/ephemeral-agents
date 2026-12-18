@@ -99,4 +99,12 @@ Use a trusted local file and synthetic aliases. The database contains restricted
 
 [Issue #109](https://github.com/tyree88/ephemeral-agents/issues/109) exercises the private fixture through the metadata tool. Run `python3 -B -m unittest discover -s tests -p test_sqlite_authorization.py -v`. Each phase matches the current row against the live execution binding and approved scope inside a separate write transaction. The provider runs outside both transactions. A committed cancellation during lookup permits one provider call and blocks release. A cancellation after authorized release cannot recall the result.
 
-The first terminal transition and its event commit together. A denied read can still commit expiry. A failed terminal write blocks the current host. Invocation and release records are still in memory. [PA5](https://github.com/tyree88/ephemeral-agents/issues/110) covers their durability and unconfirmed revocation. This fixture assumes one host with a trusted clock and storage and has no public startup path.
+The first terminal transition and its event commit together. A denied read can still commit expiry. A failed terminal write blocks the current host. This fixture assumes one host with a trusted clock and storage and has no public startup path.
+
+### PA5 · Commit decisions before acting
+
+[Issue #110](https://github.com/tyree88/ephemeral-agents/issues/110) requires the private SQLite host to commit a decision for an identified assignment before provider access or release. An authorization event records permission to proceed. It cannot establish that the provider answered or the recipient received bytes. Compare provider calls and observed responses separately by request ID. Invalid clocks and early denials without a resolved assignment can still yield a local denial without a durable decision. They never permit access.
+
+On an uncertain decision write or withdrawal, this fixture has no independent revocation store. It blocks the entire host under the lock shared by all its connections. An owner gets an error for an unconfirmed cancellation. A rolled-back active row cannot authorize a pending release, a retry, or a replacement host. A new host cannot reconstruct prior handles. This assumes a single trusted host and a functioning SQLite commit contract. [PA6](https://github.com/tyree88/ephemeral-agents/issues/111) must verify history and exclusive startup before public use.
+
+Run `python3 -B -m unittest discover -s tests -p test_sqlite_authorization.py -v`. The tests inject a failed invocation insert, a silently skipped release insert, a deferred release commit failure and a failed cancellation while a provider response is pending.
