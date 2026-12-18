@@ -12,6 +12,7 @@ from unittest.mock import Mock
 
 from _sqlite_approval import _SQLiteApprovals
 from scenario import LocalWorker
+from workers import Host
 from test_authorization import AuthorizationCases
 
 
@@ -26,7 +27,20 @@ class SQLiteAuthorizationTests(AuthorizationCases, unittest.TestCase):
         return LocalWorker()
 
     def open_authority(self):
-        return _SQLiteApprovals(self.path, self.permissions, self.lab.clock)
+        authority = _SQLiteApprovals(self.path, self.permissions, self.lab.clock,
+                                     reviewers={"reviewer"}, reconcilers={"reconciler"})
+        self.addCleanup(authority.shutdown)
+        return authority
+
+    def restart_authority(self):
+        self.auth.shutdown()
+        self.host.close()
+        super().restart_authority()
+        self.host = Host(self.launch)
+        self.addCleanup(self.host.close)
+        for alias in self.lab.workers:
+            self.host.start(alias)
+        self.tool.verify = self.host.verify
 
     def assert_history(self, state, phases):
         with closing(sqlite3.connect(self.path)) as db:
@@ -113,7 +127,9 @@ class SQLiteAuthorizationTests(AuthorizationCases, unittest.TestCase):
 
     def test_expiry_and_audit_share_one_time_sample(self):
         clock = Mock(return_value=0)
+        self.auth.shutdown()
         self.auth = _SQLiteApprovals(self.path, self.permissions, clock)
+        self.addCleanup(self.auth.shutdown)
         self.tool.authority = self.auth
         handle = self.approval(duration=1)
         clock.side_effect = [1, float("nan")]
@@ -238,3 +254,103 @@ class SQLiteAuthorizationTests(AuthorizationCases, unittest.TestCase):
         self.assertEqual([(e["phase"], e["decision"]) for e in self.auth.events],
                          [("approve", "allow"), ("invoke", "allow"), ("release", "deny")])
         self.denied(handle)
+
+    def change(self, sql):
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute(sql)
+
+    def test_exclusive_generation_and_fresh_channel(self):
+        old = self.approval()
+        channel = self.host.worker(self.a).channel
+        with self.assertRaises(BlockingIOError):
+            self.open_authority()
+        self.assertEqual(self.approval(), old)
+        self.restart_authority()
+        fresh = self.approval(request_key="fresh")
+        with self.assertRaises(PermissionError):
+            self.tool.invoke(channel, dict(handle=fresh, action="metadata.read", resource="alpha"))
+        self.denied(old)
+        self.assertFalse(self.lab.calls)
+        self.assertEqual(self.read(fresh), {"region": "east"})
+
+    def test_repair_requires_independent_attestation_then_restart(self):
+        handle = self.approval()
+        self.auth.close(self.owner, handle, "cancelled")
+        self.change("UPDATE assignments SET state='active'")
+        self.restart_authority()
+        self.denied(handle)
+        for actor in (self.owner, "reconciler", self.a):
+            with self.assertRaises(PermissionError):
+                self.auth.history(actor)
+        dispute, = self.auth.history("reviewer")
+        self.assertIn("active", dispute["evidence"])
+        self.assertIn("cancelled", dispute["evidence"])
+        self.assertNotIn(handle, dispute["evidence"])
+        with self.assertRaises(ValueError):
+            self.auth.reconcile("reconciler", dispute["id"])
+        self.change("UPDATE assignments SET state='cancelled'")
+        self.restart_authority()
+        with self.assertRaises(PermissionError):
+            self.approval(request_key="fresh")
+        for actor in (self.owner, "reviewer", self.a):
+            with self.assertRaises(PermissionError):
+                self.auth.reconcile(actor, dispute["id"])
+        self.auth.reconcile("reconciler", dispute["id"])
+        with self.assertRaises(PermissionError):
+            self.approval(request_key="fresh")
+        self.restart_authority()
+        resolved, = self.auth.history("reviewer")
+        self.assertEqual(resolved["resolved_by"], "reconciler")
+        self.assertEqual(resolved["evidence"], dispute["evidence"])
+        self.denied(handle)
+        with self.assertRaises(PermissionError):
+            self.approval()
+        self.assertFalse(self.lab.calls)
+        self.assertEqual(self.read(self.approval(request_key="fresh")), {"region": "east"})
+
+    def test_disagreement_at_release_blocks_pending_result_even_after_repair(self):
+        handle = self.approval()
+
+        def paused(resource, request_id):
+            result = self.lab.metadata(resource, request_id)
+            self.change("UPDATE assignments SET state='cancelled'")
+            self.denied(handle, caller=self.b)
+            self.change("UPDATE assignments SET state='active'")
+            self.auth.reconcile("reconciler", 1)
+            return result
+
+        self.tool.provider = paused
+        with self.assertRaises(PermissionError):
+            self.read(handle)
+        self.assertEqual(len(self.lab.calls), 1)
+        self.assertEqual([e["phase"] for e in self.decisions()], ["invoke"])
+        self.restart_authority()
+        self.denied(handle)
+        with self.assertRaises(PermissionError):
+            self.approval()
+
+    def test_release_itself_replays_before_delivery(self):
+        handle = self.approval()
+
+        def changed(resource, request_id):
+            self.change("DELETE FROM events WHERE phase='invoke'")
+            return self.lab.metadata(resource, request_id)
+
+        self.tool.provider = changed
+        with self.assertRaises(PermissionError):
+            self.read(handle)
+        self.assertEqual(len(self.lab.calls), 1)
+        self.assertEqual(len(self.auth.history("reviewer")), 1)
+
+    def test_consistent_prefix_is_history_only(self):
+        old = self.approval()
+        self.auth.close(self.owner, old, "cancelled")
+        self.change("DELETE FROM events WHERE phase='cancelled'")
+        self.change("UPDATE sqlite_sequence SET seq=1 WHERE name='events'")
+        self.change("UPDATE assignments SET state='active'")
+        self.restart_authority()
+        self.assertEqual(self.auth.history("reviewer"), [])
+        self.denied(old)
+        with self.assertRaises(PermissionError):
+            self.approval()
+        self.assertFalse(self.lab.calls)
