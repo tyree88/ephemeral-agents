@@ -12,11 +12,21 @@ cargo test --manifest-path rust/Cargo.toml --locked --offline --test parity
 python3 -B -m unittest discover -s tests -v
 ```
 
-The [parity test](tests/parity.rs) runs the [Python reference](tests/reference.py) once. It compares 1,344 synthetic cases across both phases, five assignment conditions, two workers, two buckets, changed operations, an ambiguous target and the adjacent floating-point values around the deadline. It compares the outcome, restricted reason and change to assignment state. Run `python3 -B rust/tests/reference.py` to inspect the tab-separated rows. No handles or provider data appear in them.
+The [parity test](tests/parity.rs) compares the outcome, restricted reason and change to assignment state for all **1,344 Python scenarios**. It separately checks the **1,128 distinct inputs** passed to Rust after parsing the [reference rows](tests/reference.py). The matrix covers invocation and release, five assignment conditions, two workers, two buckets, changed operations, an ambiguous target and the adjacent floating-point values around the deadline.
+
+| Assignment | Python scenarios | Distinct Rust inputs | Comparisons per input |
+| --- | ---: | ---: | ---: |
+| Present | 1,056 | 1,056 | 1 |
+| Missing | 288 | 72 | 4 |
+
+When the handle is unknown, Rust receives `None`. The two approved workers and two approved resources in the Python setup produce the same decision input for each fixed request. All four comparisons still run. Run `python3 -B rust/tests/reference.py` to inspect the rows without handles or provider data.
 
 To challenge the comparison, change `>=` to `>` at the deadline in a disposable copy of [the library](src/lib.rs). The parity test must fail at exactly 10.25 seconds with a Rust allow and a Python expiry denial.
 
-To check coverage in a separate copy, replace the target `"alpha "` with `"alpha"` in the Python generator. This still emits 1,344 rows but only 896 distinct inputs. The comparison must reject the duplicate, even when both implementations agree.
+Check each coverage guard in a fresh disposable copy and rerun the parity test.
+
+- Replace the target `"alpha "` with `"alpha"` in the Python generator. The 1,344 rows now contain only 896 distinct scenarios. The test must reject a duplicate reference input.
+- In the Rust test's `Input` construction, replace `resource: target,` with `resource: if assignment.is_none() { "alpha" } else { target },`. All reference rows remain distinct and all decisions still agree. The test must detect only 24 distinct missing-assignment inputs where it expects 72.
 
 ## Run the protected tool with Rust
 
