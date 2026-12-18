@@ -70,3 +70,21 @@ Run T1–T9 on a clean checkout before claiming the offline milestone. Repeat th
 ## Further Notes
 
 A later commissioning example may let a list-only agent request a review under an owner's separate approval. The requester's authority does not grant the specialist metadata access by itself. Each optional experiment must preserve the same tool-level checks.
+
+## Persistent authorization and recovery
+
+[PA1 · #106](https://github.com/tyree88/ephemeral-agents/issues/106) pins the existing memory behavior. Run `python3 -B -m unittest discover -s tests -p test_authorization.py -v`. Reuse [AuthorizationCases](tests/test_authorization.py) with the same worker and provider. Override `open_authority` for another backend and `restart_authority` when exclusive shutdown is required. A restart creates a new host generation. Opening another connection within a host does not.
+
+| Check | Shared observation | Additional SQLite evidence required by [PA7](https://github.com/tyree88/ephemeral-agents/issues/112) |
+| --- | --- | --- |
+| T1 | One approval on identical live retry, unchanged deadline, conflict on changed scope | One committed receipt across connections and no partial grant on crash |
+| T2 | Only the approved alpha read reaches the provider | Replayed scope matches both requested and approved aliases |
+| T3 | Another execution cannot use a copied handle | A receipt or request key grants no access |
+| T4 | Cancellation blocks A while B and unrelated assignments continue | A single committed terminal reason survives restart |
+| T5 | Retry at 9 cannot extend a deadline of 10. Wrong worker precedes expiry, expiry precedes scope | Commit the first expiry transition once |
+| T6 | Fail closed during outage. Both active and cancelled handles fail on restart | Verify history, fence discrepancies and require fresh authentication, key and approval |
+| T7 | Pause after admission, cancel, resume. One read and zero disclosures | Permit cancellation on a competing connection during provider I/O |
+| T8 | Correlate invocation and release by request ID without exposing secrets | Inspect stored events and recovery diagnostics as well |
+| T9 | The test-only snapshot admits a stale read while live authorization denies it | Repeat the comparison with the live SQLite authority |
+
+Memory loses history at restart. SQLite recovery is planned for one trusted host. A receipt never grants access. The host resolves identity and current state independently at invocation and release, orders transitions and mediates disclosure. [Rust decision parity](https://github.com/tyree88/ephemeral-agents/issues/118) checks individual decisions. A future Rust host must repeat these public effects and the [recovery walkthrough](https://github.com/tyree88/ephemeral-agents/issues/114) before claiming SQLite support. Keep the Python suite runnable without Cargo.
