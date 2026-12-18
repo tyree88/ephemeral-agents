@@ -4,7 +4,7 @@
 
 Ephemeral Agents is a **local reference implementation and interactive lab** (not a hosted service or packaged SDK). It enforces live task permissions at the **tool**—the gatekeeper between an AI agent and a database or storage bucket.
 
-[Product requirements](PRD.md) · [Architecture](ARD.md) · [Implementation spec](SPEC.md) · [Build plan](BUILD_PLAN.md)
+[Product requirements](PRD.md) · [Principles](docs/architecture-principles.md) · [Architecture](ARD.md) · [Implementation spec](SPEC.md) · [Build plan](BUILD_PLAN.md)
 
 ![Playground showing Agent A revoked with zero new reads while Agent B completes its read](docs/playground-comparison.png)
 
