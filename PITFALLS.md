@@ -21,7 +21,7 @@ Before changing a worker, tool or test, find the relevant failure below. Follow 
 
 | ID · status | Failure and cause | What to preserve | Issue · PR | Regression evidence |
 | --- | --- | --- | --- | --- |
-| PFL-056 · Guarded | A port that checks time before identity can expire an assignment on a denied peer request. Comparing allow and deny alone misses this state change. | Check release recipient and worker first. Only an active assignment reaching its deadline emits an expiry transition. | [#116](https://github.com/tyree88/ephemeral-agents/issues/116) · [#117](https://github.com/tyree88/ephemeral-agents/issues/117) · [#118](https://github.com/tyree88/ephemeral-agents/issues/118) | [Native ordering tests](rust/src/tests.rs) and [Python comparison](rust/tests/parity.rs). Host integration remains untested. |
+| PFL-056 · Guarded | A port that checks time before identity can expire an assignment on a denied peer request. Comparing allow and deny alone misses this state change. | Check release recipient and worker first. Only an active assignment reaching its deadline emits an expiry transition. | [#116](https://github.com/tyree88/ephemeral-agents/issues/116) · [#117](https://github.com/tyree88/ephemeral-agents/issues/117) · [#118](https://github.com/tyree88/ephemeral-agents/issues/118) · [PR #145](https://github.com/tyree88/ephemeral-agents/pull/145) | [Native ordering tests](https://github.com/tyree88/ephemeral-agents/blob/1b193d914ebd34d27d7e89338c7d8c70f6818dce/rust/src/tests.rs#L34) and [Python comparison](https://github.com/tyree88/ephemeral-agents/blob/1b193d914ebd34d27d7e89338c7d8c70f6818dce/rust/tests/parity.rs#L33). Host integration remains untested. |
 
 ## Reproducibility and release
 
