@@ -14,7 +14,7 @@ Use these principles when designing a change or reviewing a claim. The [architec
 
 ## How to read this register
 
-Of the 45 principles, **5 are implemented locally**, **21 have partial coverage** and **19 are proposals**. Each status applies only to the named behavior and deployment.
+Of the 46 principles, **5 are implemented locally**, **21 have partial coverage** and **20 are proposals**. Each status applies only to the named behavior and deployment.
 
 The baseline is [merged revision ae302bd](https://github.com/tyree88/ephemeral-agents/commit/ae302bddebb4ccf853b671a76c3577086e436e5c). Read P01 with [P37](#p37) for the division between an agent's choices and the organization's authority. Start with [P29](#p29) for the next experiment. [Verification and open questions](#verification-and-open-questions) connects the design to reproducible checks.
 
@@ -26,6 +26,7 @@ The baseline is [merged revision ae302bd](https://github.com/tyree88/ephemeral-a
 | What should an agent request or give up? | [P23–P24](#p23), [P29](#p29), [P38–P39](#p38) | The commission defines sufficient evidence. Policy determines the available routes. |
 | How can agents work together? | [P33–P35](#p33), [P40–P42](#p40) | Authorize messages and operations separately. Evaluate combined effects across agents. |
 | What persists between executions? | [P43–P45](#p43) | Preserve obligations without inheriting another execution's grants or context. |
+| What can change under a live assignment? | [P46](#p46) | Verify the approved definition and the implementation serving it independently. |
 
 ### Stable identifiers
 
@@ -519,6 +520,18 @@ Before planned retirement, the host must confirm that outstanding work and its r
 
 Test a reply arriving between registration and worker exit. Verify that the obligation survives retirement and that duplicate delivery produces no duplicate commitment. Repeat with registration unavailable. The host must not report a successful handoff or silently discard the obligation.
 
+## Capability evolution
+
+<a id="p46"></a>
+
+### P46 · Capability changes must never silently expand authority — Proposed
+
+Keep immutable, versioned capability definitions in a trusted registry outside the portable evaluator. Record the capability ID, readable version, digest algorithm and digest of the canonical definition alongside the minimal approved scope in the immutable assignment. Preserve the referenced definition for verification under P26. A new version cannot grant additional access to an existing assignment.
+
+The trusted runtime verifies the referenced definition and separately checks that the actual adapter and its configuration are approved to implement it. A matching definition digest alone cannot establish how code behaves. Record which implementation and policy revision governed each decision. A verified compatible replacement may operate within the original scope. Require fresh approval for expanded access or changed semantics.
+
+Apply current restrictions at invocation and release under P06 and P18. Deny affected operations if the definition, implementation binding or compatibility cannot be verified. Test a region-only assignment against a new definition that adds status and an adapter whose output changes without a version change. Neither may disclose status. An unapproved adapter must cause zero provider calls. Withdraw implementation approval during a read and verify that the pending result is withheld.
+
 ## Verification and open questions
 
 Run the local checks with synthetic data. Separate the tested host, store, evaluator and identity source in each report. An entry in this table identifies evidence for a boundary. It does not promote every associated principle to implemented.
@@ -531,6 +544,7 @@ Run the local checks with synthetic data. Separate the tested host, store, evalu
 | Rust · P06, P17, P20 | [Offline parity, optional binding and broken-client tests](../rust/README.md). Keep the Python-only baseline independent of Cargo. | The budget is approved. [#124](https://github.com/tyree88/ephemeral-agents/issues/124) measures the two evaluators. [#125](https://github.com/tyree88/ephemeral-agents/issues/125) decides whether to transfer the runtime. [#139](https://github.com/tyree88/ephemeral-agents/issues/139) gates SQLite after #112, #114, #128 and #135. [#143](https://github.com/tyree88/ephemeral-agents/issues/143) gates any default switch. |
 | Governed agency · P29, P37–P42 | Start with the [paired order experiment](#order-fulfillment-experiment). Compare recommendation, mandatory policy and explicit exception. | Can the agent voluntarily reduce total authority while still completing its commission? |
 | Continuity · P33–P35, P43–P45 | Proposed tests include concurrent executions, replayed invitations, late replies and duplicate wakeups. | Can work survive replacement without inheriting access, context or another agent’s commitments? |
+| Capability changes · P46 | Compare two trusted [tool configurations](../authorization.py#L214-L222) exposing different fields for the same metadata read. Today the host selects the field. | Can the runtime prove that a replacement preserves the approved fields and effects? |
 
 ## Applying the principles
 
