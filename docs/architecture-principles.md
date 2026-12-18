@@ -220,6 +220,16 @@ Tell the verified worker when its own assignment has ended. Disclose the reason 
 
 Test a cancellation during a read. Withhold the pending result. With reason disclosure disabled, the worker must see the same ended status for cancellation and expiry. With disclosure enabled, show the permitted cause. A retry must preserve the original decision and produce zero additional reads. An unrelated caller must learn no more than for an unknown assignment.
 
+## Recovery after authorization failures
+
+### P30 · Agents choose among permitted recovery actions and must follow mandatory ones — Proposed
+
+Organizational policy defines which recovery actions are optional, recommended, required or prohibited. The agent chooses among permitted options. A recommendation leaves that choice open. When policy mandates an action, the trusted host performs it or verifies completion before allowing affected work to continue. If completion cannot be confirmed, keep that work blocked.
+
+Apply the mandate at its declared scope. Ending one assignment need not retire the worker under P15. Recovery never extends a deadline, resets a budget or grants access. Recheck current policy before each retry. Under P14 and P28, disclose only permitted options and reasons.
+
+Test a worker with two independent assignments after a temporary failure on one. When policy recommends owner review but permits a retry, allow a retry within budget. When review is mandatory for that assignment, an attempted bypass must produce zero additional provider calls or disclosures. The other assignment remains usable. After review, confirm that a cancellation still prevents retry.
+
 ## Applying the principles
 
 Keep the authorization core portable. Use synthetic data and local inference by default. A2A, SPIFFE/SPIRE, Vault, Kubernetes and cloud services remain optional. Keep domain-specific rules in the relevant tool or application. Preserve auditable decisions without recording credentials or unrestricted provider payloads.
