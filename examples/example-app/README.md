@@ -73,7 +73,9 @@ Choose **Order fulfillment** and **Guided** or **Live Qwen**. Select **Request 3
 
 Start a new run with **Request 2 units**. Stock now meets the request. Repeat with **Request 2 units · pickup closed** to see the independent pickup check block shipment. The host fixes each preset at startup. Refreshing restores that run. A model can propose the two listed checks and select a tool for its assignment. It cannot change the quantity, authorize a read or publish its answer.
 
-Try revoking A during a lookup. Check the journal for a read followed by revocation and a withheld result. B can still finish. Retrying A requires fresh approval to get a result. A missing finding leaves the decision inconclusive.
+Try revoking A during a lookup. Check the journal for a read followed by revocation and a withheld result. B can still finish. A missing finding leaves the decision inconclusive. Choose **Stop workers**.
+
+In a separate run, approve both and choose **Revoke A first**, then **Retry both checks**. A makes no new read. Choose **Reapprove A** and **Run A again** to see the same worker use a fresh assignment.
 
 ### Release readiness
 
