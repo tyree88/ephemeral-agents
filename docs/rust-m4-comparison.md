@@ -4,7 +4,7 @@ Frozen before measurement for [#123](https://github.com/tyree88/ephemeral-agents
 
 ## Decision rules
 
-Compare the Python host with the Rust binding against the same host with Python decisions. Use the in-memory authority and the same synthetic metadata provider. For each concurrency level compute the median of five paired ratios (binding divided by Python) separately for each metric. Compare unrounded values, report both absolute measurements and ratios, keep all runs and flag individual misses.
+Compare the Python host with the Rust binding against the same host with Python decisions. Use the in-memory authority and the same synthetic metadata provider. At each concurrency level compute the median of five paired ratios (binding divided by Python) for each of the four performance metrics. Compare unrounded values, report both absolute measurements and ratios, keep all runs and flag individual misses.
 
 | Metric | Limit at each load |
 | --- | --- |
@@ -14,7 +14,7 @@ Compare the Python host with the Rust binding against the same host with Python 
 | Peak host resident memory through the mixed run | ≤ 1.20 × Python |
 | Unauthorized reads, unauthorized disclosures, unexpected errors, fallback, unexplained differences | 0 |
 
-Require at least four of five pairs on the same side of each limit as its median (equality passes). Otherwise label the result inconclusive even if its median passes. Preserve misses, show the range and flag instability. A single invalid behavioral observation invalidates the comparison. Do not silently resample, discard outliers, average across loads or adjust the budget after seeing results.
+For performance require at least four of five pairs on the same side of each limit as its median (equality passes). Otherwise label the result inconclusive even if its median passes. Preserve misses, show the range and flag instability. Behavioral counts never use ratios or majority votes. A single invalid behavioral observation invalidates the comparison. Do not silently resample, discard outliers, average across loads or adjust the budget after seeing results.
 
 ## Work and samples
 
@@ -23,6 +23,8 @@ Require at least four of five pairs on the same side of each limit as its median
 - **Isolated decisions.** Give Python, Python calling Rust and standalone Rust identical ordered facts. For every 100 decisions use 60 allows, 15 out of scope, 10 exact expirations, 10 cancelled invocations and 5 cancelled releases. Verify every reason and transition. Report the mixed distribution and each outcome separately. These are diagnostics. Python includes its host evaluation logic and the binding includes validation. A native decision timer omits transport, enforcement and storage.
 - **Protected reads.** Use the real Python host, local worker channels and protected tool. Start timing before sending the request and end after the worker reply or denial. Include identity verification, lookup, audit, provider work and release where applicable. Measure successful reads separately from the whole mix. Peak resident memory is the host process high-water mark including the harness and audit history, excluding child workers. Record it before running the dedicated cancellation workload.
 - **Cancellation under contention.** Separately warm up 1,000 and measure 10,000 admitted reads per trial. In each provider call, signal an owner thread to cancel that assignment and wait for confirmation before resuming. Measure queueing through successful close acknowledgement, independently of the time to receive a denial. Require exactly one read and zero deliveries per attempt. Also check the ordinary independent peer and deadline cases in the untimed suites.
+
+For every mixed phase restart the zero-based sequence. Lane `j` at step `s` uses `i = s × lanes + j`. Assign `(37 × i + floor(i / 100)) mod 100` to the five rows below in order using exclusive upper bounds 60, 75, 85, 95 and 100. The rotation changes each lane's mix between blocks. Use the same order for every engine. Issue fresh assignments at synthetic time 0 with deadlines of 1 for exact expiry and 300 otherwise. Evaluate at 1. Elapsed time uses a separate monotonic clock. One owner thread per host serves a single FIFO for all in-flight cancellations. Start its timer just before enqueue and end on confirmed close. Measure throughput from the synchronized start of the lane loops through the last lane finishing. Exclude warmup and post-run validation.
 
 | Incident mix per 10,000 | Attempts | Provider entries | Delivered |
 | --- | ---: | ---: | ---: |
