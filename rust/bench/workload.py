@@ -21,29 +21,31 @@ def require(condition, message):
 
 
 def track_engine(auth, engine):
-    """Count completed compiled evaluations, including during warmup."""
+    """One counting wrapper on each host path, outside the decision library."""
     require(auth._engine == engine, "wrong engine")
     if engine == "python":
         require(not hasattr(auth, "_native_evaluate"), "unexpected extension")
-        return lambda expected: 0
-    evaluate = auth._native_evaluate
-    require(isbuiltin(evaluate) and evaluate.__module__.split(".")[0] == "_ephemeral_authorization",
-            "expected compiled evaluator")
-    calls = count()
+        method, phase = "_evaluate", 4
+    else:
+        method, phase = "_native_evaluate", 0
+    evaluate = getattr(auth, method)
+    if engine == "rust":
+        require(isbuiltin(evaluate) and evaluate.__module__.split(".")[0] == "_ephemeral_authorization",
+                "expected compiled evaluator")
+    calls = {"invoke": count(), "release": count()}
 
     def measured(*args):
         answer = evaluate(*args)
-        next(calls)
+        next(calls[args[phase]])
         return answer
 
-    def check(expected):
-        nonlocal calls
-        actual = next(calls)
-        calls = count()
-        require(actual == expected, "native call count mismatch")
-        return actual
+    def check(invokes, releases):
+        actual = next(calls["invoke"]), next(calls["release"])
+        calls.update(invoke=count(), release=count())
+        require(actual == (invokes, releases), "engine call count mismatch")
+        return sum(actual) if engine == "rust" else 0
 
-    auth._native_evaluate = measured
+    setattr(auth, method, measured)
     return check
 
 

@@ -49,8 +49,31 @@ fn case(kind: u8) -> (Input<'static>, Decision) {
     (input, expected)
 }
 
-fn run(schedule: &str, lanes: usize) {
-    let work: Vec<_> = schedule.bytes().map(case).collect();
+fn checked_case(kind: u8, definition: &str) -> (Input<'static>, Decision) {
+    let (input, expected) = case(kind);
+    let grant = input.assignment.unwrap();
+    let facts = format!(
+        "{:?} {} {} {} {:?} {} {} {} {:?} {:?}",
+        input.phase,
+        input.verified_worker,
+        input.action,
+        input.resource,
+        input.now,
+        grant.worker,
+        grant.recipient,
+        grant.resource,
+        grant.state,
+        grant.deadline
+    );
+    assert_eq!(facts, definition);
+    (input, expected)
+}
+
+fn run(schedule: &str, lanes: usize, cases: &[(Input<'_>, Decision)]) {
+    let work: Vec<_> = schedule
+        .bytes()
+        .map(|k| cases[usize::from(k - b'0')])
+        .collect();
     let ready = &Barrier::new(lanes + 1);
     let start = &Barrier::new(lanes + 1);
     thread::scope(|scope| {
@@ -88,8 +111,12 @@ fn main() {
     let lanes: usize = std::env::args().nth(1).unwrap().parse().unwrap();
     let mut input = String::new();
     io::stdin().read_to_string(&mut input).unwrap();
-    for schedule in input.lines() {
+    let mut lines = input.lines();
+    let cases: Vec<_> = (b'0'..=b'4')
+        .map(|k| checked_case(k, lines.next().unwrap()))
+        .collect();
+    for schedule in lines {
         assert!(lanes > 0 && !schedule.is_empty() && schedule.len() % lanes == 0);
-        run(schedule, lanes);
+        run(schedule, lanes, &cases);
     }
 }

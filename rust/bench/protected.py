@@ -58,6 +58,7 @@ def verify(auth, lab, waves):
                 phases.append("release")
             require([e["phase"] for e in history] == phases, "unexpected event order")
             invocation = history[phases.index("invoke")]
+            target = "beta" if k == SCOPE else "alpha"
             rid = invocation["request_id"]
             require(rid and rid not in ids, "duplicate request")
             ids.add(rid)
@@ -68,6 +69,8 @@ def verify(auth, lab, waves):
                     reason = "approved" if admitted and e["phase"] == "invoke" else REASONS[k]
                     decision = "allow" if reason == "approved" else "deny"
                     require(e["request_id"] == rid and e["principal"] == alias and
+                            e["approved_resource"] == "alpha" and e["requested_resource"] == target and
+                            e["operation"] == "metadata.read" and e["worker"] == alias and
                             e["reason"] == reason and e["decision"] == decision, "decision mismatch")
             state = "expired" if k == EXPIRE else "cancelled" if k >= CANCELLED else "active"
             require(grant.state == state, "state mismatch")
@@ -79,7 +82,10 @@ def verify(auth, lab, waves):
 def measure(engine, lanes, dedicated):
     lab, host = Scenario(), Host(lambda _: LocalWorker())
     aliases = [f"worker-{j}" for j in range(lanes)]
-    auth = Authority({(lab.owner, alias, "alpha") for alias in aliases}, lab.clock, engine=engine)
+    permissions = {(lab.owner, alias, "alpha") for alias in aliases}
+    # Register beta for audit attribution without granting it to any lane.
+    permissions.add((lab.owner, "unused", "beta"))
+    auth = Authority(permissions, lab.clock, engine=engine)
     check = track_engine(auth, engine)
     context, queue = local(), Queue()
 
@@ -114,12 +120,12 @@ def measure(engine, lanes, dedicated):
         for alias in aliases:
             host.start(alias)
         _, initial = parallel(warm, run)
-        check(WARMUP + len(lab.calls))
+        check(WARMUP, len(lab.calls))
         start = len(lab.calls)
         duration, samples = parallel(measured, run)
         memory = peak_bytes()
         reads = len(lab.calls) - start
-        native = check(SAMPLES + reads)
+        native = check(SAMPLES, reads)
     finally:
         queue.put(None)
         owner.join()
