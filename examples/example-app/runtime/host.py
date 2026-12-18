@@ -4,10 +4,11 @@ import json
 import os
 import select
 import socket
+import sqlite3
 import struct
 import sys
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 
 from authorization import Authority, MetadataTool
 from examples.postgres.agent import unique_fields
@@ -76,6 +77,30 @@ class Host:
         self.clock = lambda: time.monotonic() if self.frozen is None else self.frozen
         self.authority = LabAuthority(self.permissions, self.clock)
         self.tool = MetadataTool(self.authority, self.verify, self.lookup, field=self.field)
+
+    def open_recovery(self, path, conflict):
+        from _sqlite_approval import _SQLiteApprovals
+
+        if conflict:
+            # Only the supervisor supplies this disposable copy of a closed store.
+            with closing(sqlite3.connect(path)) as db, db:
+                if db.execute("UPDATE assignments SET state='active' WHERE state='cancelled'").rowcount != 1:
+                    raise ValueError("Missing cancelled fixture")
+        self.authority = _SQLiteApprovals(path, self.permissions, self.clock)
+        self.cleanup.callback(self.authority.shutdown)
+        self.tool = MetadataTool(self.authority, self.verify, self.lookup)
+
+    def receipt(self):
+        # Private owner projection. Never send journal snapshots to a worker.
+        with closing(sqlite3.connect(self.authority.path)) as db:
+            row = db.execute("""SELECT reference FROM events WHERE phase='approve'
+                                ORDER BY revision LIMIT 1""").fetchone()
+            phases = [r[0] for r in db.execute(
+                "SELECT phase FROM events WHERE reference=? ORDER BY revision", row)]
+            if phases != ["approve", "invoke", "release", "cancelled"]:
+                raise ValueError("Unexpected history")
+            self.handles["receipt"] = row[0]
+            return {"reference": row[0], "cancelled": True}
 
     def bind(self, alias, pid):
         channel, _ = self.listener.accept()
@@ -151,6 +176,7 @@ class Host:
             raise ValueError
         message = dict(request, handle=self.handles.get(key, ""), action="metadata.read")
         before = len(self.reads)
+        prior_events = len(self.authority.events)
         self.interrupt = message["handle"] if checkpoint == "afterSQL" else None
         try:
             result = self.tool.invoke(channel, message)
@@ -158,6 +184,10 @@ class Host:
             result = {"denied": True}
         finally:
             self.interrupt = None
+        if len(self.authority.events) == prior_events:
+            # A fenced authority can deny before it can record a decision.
+            channel.sendall(b'{"denied":true}\n')
+            return {"reads": len(self.reads) - before, "released": False, "blocked": True}
         event = self.authority.events[-1]
         admitted = event["phase"] == "release"
         reads = (self.storage.reconcile(alias, event["request_id"], admitted) if self.storage
@@ -187,7 +217,7 @@ class Host:
     def publish(self, alias, key, claim, request):
         evidence = self.evidence.pop((alias, key), None)
         if (type(claim) is not bool or evidence != (request, claim)
-                or self.verify(self.channels[alias]) != alias or self.authority.unavailable):
+                or self.verify(self.channels[alias]) != alias or getattr(self.authority, "unavailable", False)):
             raise PermissionError
         state = self.authority.close("owner", self.handles[key], "completed")
         return {"published": state == "completed", "state": state}
@@ -206,6 +236,8 @@ class Host:
             self.authority = LabAuthority(self.permissions, self.clock)
             self.tool = MetadataTool(self.authority, self.verify, self.lookup, field=self.field)
             return {}
+        if op == "receipt" and hasattr(self.authority, "path"):
+            return self.receipt()
         if op == "counts" and self.storage:
             return self.storage.counts()
         if op == "cancel":
@@ -241,6 +273,8 @@ def main(path):
                 return
         preset = sys.argv[sys.argv.index("--preset") + 1] if "--preset" in sys.argv else "standard"
         host = Host(listener, cleanup, "--postgres" in sys.argv, sys.argv[2], preset)
+        if "--recovery" in sys.argv:
+            host.open_recovery(sys.argv[sys.argv.index("--recovery") + 1], "--conflict" in sys.argv)
         host.port = port
         if "--north" in sys.argv:
             host.storage.lab.admin("UPDATE records SET region='north' WHERE resource='alpha'")

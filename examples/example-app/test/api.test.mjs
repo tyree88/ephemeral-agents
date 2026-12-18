@@ -24,6 +24,17 @@ test('local owner commands stay within one run and replay has no side effects', 
   const login = async () => (await send('session')).headers.get('set-cookie').split(';')[0]
   const first = await login()
   const second = await login()
+  const recovery = (cookie, action) => send('recovery', cookie, { action })
+  assert.equal((await recovery('', 'initial')).status, 403)
+  assert.equal((await recovery(first, 'fresh')).status, 409)
+  assert.equal((await send('recovery', first, { action: 'initial', path: 'other' })).status, 400)
+  const starts = await Promise.all([recovery(first, 'initial'), recovery(first, 'initial')])
+  assert.deepEqual(starts.map(r => r.status).sort(), [200, 409])
+  const snapshot = await (await recovery(first, 'status')).json()
+  assert.equal(snapshot.rows.length, 1)
+  assert.equal(snapshot.rows[0].reads, 1)
+  assert.deepEqual((await (await recovery(second, 'status')).json()).rows, [])
+  assert.equal((await recovery(second, 'retry')).status, 409)
   const start = async cookie => (await (await send('start', cookie, { run: null })).json()).run
   assert.equal((await send('session', first)).headers.get('set-cookie'), null)
   for (const [example, provider] of [['order', 'QwenFresh'], ['release', 'PostgreSQL'], ['other', 'Synthetic'], ['storage', 'QwenFresh'], ['release', 'QwenChanged']]) {

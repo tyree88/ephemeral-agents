@@ -190,6 +190,7 @@ export default function Home() {
               {secondary && <button disabled={busy} onClick={() => act(secondary[0])}>{secondary[1]}</button>}
             </div>
             {upcoming && !live && <p className="hint">Real workers follow a fixed script. No model or API key needed.</p>}
+            {upcoming && <a className="race" style={{ display: "inline-block" }} href="/recovery">Explore SQLite recovery →</a>}
             {upcoming && live && <p className="hint">Requires local Qwen and llama-server. {choice !== 'storage' ? 'Uses in-memory data. The host checks each answer against the evidence.' : 'Storage also requires PostgreSQL in Docker.'} You control approval.</p>}
             {phase === 'ready' && <button className="race" disabled={busy} onClick={() => act('race')}>Try revoking A during the lookup</button>}
           </section>
