@@ -75,7 +75,7 @@ export function playground(origin, createRun = () => new Investigation()) {
       if (!recoveries.has(sid)) recoveries.set(sid, new Recovery())
       const lab = recoveries.get(sid)
       if (input.action !== 'status' && !await lab.advance(input.action)) return reply(409)
-      return reply(200, lab.snapshot())
+      return reply(200, await lab.snapshot())
     }
     if (input?.run !== (run?.id ?? null)) return reply(409)
     if (req.url === '/play/start') {

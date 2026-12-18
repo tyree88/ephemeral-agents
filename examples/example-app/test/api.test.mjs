@@ -3,6 +3,20 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { playground } from '../runtime/api.mjs'
+import { Recovery } from '../runtime/recovery.mjs'
+
+test('reload waits for the pending recovery observation without repeating it', async () => {
+  const lab = new Recovery()
+  const turn = Promise.withResolvers()
+  lab.observe = () => turn.promise
+  const first = lab.advance('initial')
+  const reload = lab.snapshot()
+  assert.equal(await lab.advance('initial'), false)
+  const row = { action: 'initial', reads: 1, published: false }
+  turn.resolve(row)
+  assert.equal(await first, true)
+  assert.deepEqual(await reload, { rows: [row], failed: false })
+})
 
 test('local owner commands stay within one run and replay has no side effects', async t => {
   const server = createServer()

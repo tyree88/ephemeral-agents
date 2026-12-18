@@ -14,8 +14,10 @@ export class Recovery {
   pending = null
   failed = false
 
-  snapshot() {
-    return { rows: this.rows, failed: this.failed }
+  async snapshot() {
+    // A reload during a turn must wait for host shutdown and the committed row.
+    await this.pending?.catch(() => {})
+    return { rows: [...this.rows], failed: this.failed }
   }
 
   async advance(action) {
