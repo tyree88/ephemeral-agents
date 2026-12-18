@@ -14,7 +14,7 @@ Use these principles when designing a change or reviewing a claim. The [architec
 
 ## How to read this register
 
-Of the 46 principles, **5 are implemented locally**, **21 have partial coverage** and **20 are proposals**. Each status applies only to the named behavior and deployment.
+Of the 47 principles, **5 are implemented locally**, **21 have partial coverage** and **21 are proposals**. Each status applies only to the named behavior and deployment.
 
 The baseline is [merged revision ae302bd](https://github.com/tyree88/ephemeral-agents/commit/ae302bddebb4ccf853b671a76c3577086e436e5c). Read P01 with [P37](#p37) for the division between an agent's choices and the organization's authority. Start with [P29](#p29) for the next experiment. [Verification and open questions](#verification-and-open-questions) connects the design to reproducible checks.
 
@@ -25,7 +25,7 @@ The baseline is [merged revision ae302bd](https://github.com/tyree88/ephemeral-a
 | What can survive a deployment change or failure? | [P15–P22](#p15), [P25–P28](#p25), [P30–P32](#p30) | Reuse, restart, replay and recovery do not extend access. |
 | What should an agent request or give up? | [P23–P24](#p23), [P29](#p29), [P38–P39](#p38) | The commission defines sufficient evidence. Policy determines the available routes. |
 | How can agents work together? | [P33–P35](#p33), [P40–P42](#p40) | Authorize messages and operations separately. Evaluate combined effects across agents. |
-| What persists between executions? | [P43–P45](#p43) | Preserve obligations without inheriting another execution's grants or context. |
+| What persists between executions? | [P43–P45](#p43), [P47](#p47) | Preserve identity and obligations without inheriting another execution's grants or context. |
 | What can change under a live assignment? | [P46](#p46) | Verify the approved definition and the implementation serving it independently. |
 
 ### Stable identifiers
@@ -532,6 +532,18 @@ The trusted runtime verifies the referenced definition and separately checks tha
 
 Apply current restrictions at invocation and release under P06 and P18. Deny affected operations if the definition, implementation binding or compatibility cannot be verified. Test a region-only assignment against a new definition that adds status and an adapter whose output changes without a version change. Neither may disclose status. An unapproved adapter must cause zero provider calls. Withdraw implementation approval during a read and verify that the pending result is withheld.
 
+## Organizational identity
+
+<a id="p47"></a>
+
+### P47 · Agent identity persists. Authority belongs to a verified execution — Proposed
+
+Give an organizational agent a stable principal reference even when it has no running workers or active assignments. Identify principals by trusted issuer and subject. For federated identities, verify the mapping to the organizational agent within the correct organization. Record roles such as requester, approver and recipient separately for each operation. A matching name or role alone proves neither identity nor permission.
+
+The trusted host binds each verified execution to its principal under P03. Only a bounded assignment for that execution can authorize protected work under P04. Preserve attribution and outstanding responsibilities under P43 without transferring handles, credentials or grants to concurrent or replacement executions.
+
+Test two executions of one agent. Approve only the first and confirm the second cannot use its handle. Retire both and verify that the agent remains identifiable with zero exercisable authority. A replacement must establish a fresh binding and obtain its own approval. Reject an unmapped identity with the same subject from another issuer before any provider call.
+
 ## Verification and open questions
 
 Run the local checks with synthetic data. Separate the tested host, store, evaluator and identity source in each report. An entry in this table identifies evidence for a boundary. It does not promote every associated principle to implemented.
@@ -545,6 +557,7 @@ Run the local checks with synthetic data. Separate the tested host, store, evalu
 | Governed agency · P29, P37–P42 | Start with the [paired order experiment](#order-fulfillment-experiment). Compare recommendation, mandatory policy and explicit exception. | Can the agent voluntarily reduce total authority while still completing its commission? |
 | Continuity · P33–P35, P43–P45 | Proposed tests include concurrent executions, replayed invitations, late replies and duplicate wakeups. | Can work survive replacement without inheriting access, context or another agent’s commitments? |
 | Capability changes · P46 | Compare two trusted [tool configurations](../authorization.py#L214-L222) exposing different fields for the same metadata read. Today the host selects the field. | Can the runtime prove that a replacement preserves the approved fields and effects? |
+| Organizational identity · P47 | The [local binding test](../tests/test_binding.py#L46-L90) distinguishes successive instances of the same workload. | Can the host attribute both to one organizational agent across issuers without transferring authority? |
 
 ## Applying the principles
 
