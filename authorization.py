@@ -66,8 +66,6 @@ class Authority:
         self.events = []
 
     def _record(self, assignment, actor, phase, reason, request_id, target=None, *, now=None):
-        # Only copy approved aliases. Raw messages and handles can contain secrets.
-        request = assignment.request if assignment else None
         if now is None:
             try:
                 now = self.clock()
@@ -76,7 +74,12 @@ class Authority:
                 # its sample. Never use a missing timestamp to grant access.
                 if reason == "approved":
                     raise
-        self.events.append({
+        self.events.append(self._event(assignment, actor, phase, reason, request_id, target, now))
+
+    def _event(self, assignment, actor, phase, reason, request_id, target, now):
+        # Only copy approved aliases. Raw messages and handles can contain secrets.
+        request = assignment.request if assignment else None
+        return {
             "time": now if now is not None and isfinite(now) else None,
             "request_id": request_id,
             "assignment": assignment.reference if assignment else None,
@@ -88,7 +91,7 @@ class Authority:
             "phase": phase,
             "decision": "allow" if reason == "approved" else "deny",
             "reason": reason,
-        })
+        }
 
     def record_denial(self, phase, reason, request_id, actor=None, target=None):
         self._record(None, actor, phase, reason, request_id, target)
@@ -176,28 +179,33 @@ class Authority:
             return "authority_unavailable"
         return reason
 
+    def _evaluate(self, assignment, worker, action, resource, phase, now):
+        """Caller serializes the decision and any lazy expiry with its journal."""
+        # Specialist launch and bind still use the Python reference.
+        if self._engine == "rust" and phase not in ("launch", "bind"):
+            reason = self._rust_reason(phase, worker, action, resource, assignment, now)
+        elif not assignment:
+            reason = "unknown_assignment"
+        elif phase == "release" and worker != assignment.request.recipient:
+            reason = "wrong_recipient"
+        elif worker != assignment.request.worker:
+            reason = "wrong_worker"
+        elif assignment.state == "active" and not (isfinite(now) and isfinite(assignment.deadline)):
+            reason = "invalid_time"
+        elif assignment.status(now) != "active":
+            reason = assignment.state
+        elif action != assignment.request.action or resource != assignment.request.resource:
+            reason = "outside_assignment"
+        else:
+            reason = "approved"
+
+        return reason
+
     def authorize(self, worker, handle, action, resource, request_id, phase):
         with self._lock:
             assignment = self._assignments.get(handle)
             now = self.clock()
-            # Specialist launch and bind still use the Python reference.
-            if self._engine == "rust" and phase not in ("launch", "bind"):
-                reason = self._rust_reason(phase, worker, action, resource, assignment, now)
-            elif not assignment:
-                reason = "unknown_assignment"
-            elif phase == "release" and worker != assignment.request.recipient:
-                reason = "wrong_recipient"
-            elif worker != assignment.request.worker:
-                reason = "wrong_worker"
-            elif assignment.state == "active" and not (isfinite(now) and isfinite(assignment.deadline)):
-                reason = "invalid_time"
-            elif assignment.status(now) != "active":
-                reason = assignment.state
-            elif action != assignment.request.action or resource != assignment.request.resource:
-                reason = "outside_assignment"
-            else:
-                reason = "approved"
-
+            reason = self._evaluate(assignment, worker, action, resource, phase, now)
             self._record(assignment, worker, phase, reason, request_id, resource, now=now)
             if reason != "approved":
                 raise PermissionError("Access denied")
