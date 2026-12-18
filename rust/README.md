@@ -1,6 +1,6 @@
 # Portable metadata authorization
 
-[Rust M1](https://github.com/tyree88/ephemeral-agents/milestone/8) compares one decision at a time with [Authority.authorize](https://github.com/tyree88/ephemeral-agents/blob/580897427b910ac33ffe647afb93268afeb40f95/authorization.py#L111). The library uses only Rust core. The Python tool has no Rust dependency.
+[Rust M1](https://github.com/tyree88/ephemeral-agents/milestone/8) compares one decision at a time with [Authority.authorize](../authorization.py). The library uses only Rust core. The default Python tool remains independent of Rust.
 
 ## Reproduce from the repository root
 
@@ -18,6 +18,30 @@ To challenge the comparison, change `>=` to `>` at the deadline in a disposable 
 
 To check coverage in a separate copy, replace the target `"alpha "` with `"alpha"` in the Python generator. This still emits 1,344 rows but only 896 distinct inputs. The comparison must reject the duplicate, even when both implementations agree.
 
+## Run the protected tool with Rust
+
+[M2](https://github.com/tyree88/ephemeral-agents/milestone/9) adds a private [PyO3 extension](python/src/lib.rs) for the trusted Python host. From the repository root, use Python 3.12 and stable Rust. The first build downloads maturin and the locked Cargo dependencies. Reinstall after changing either Rust crate.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -B -m unittest discover -s tests -p test_authorization.py -v
+.venv/bin/python -m pip install --no-deps ./rust/python
+.venv/bin/python -B -m unittest discover -s tests -p rust_binding_suite.py -v
+```
+
+Select the engine once when constructing the authority. Workers keep the same protected tool interface.
+
+```python
+authority = Authority(permissions, clock, engine="rust")
+tool = MetadataTool(authority, host.verify, provider)
+```
+
+The [binding suite](../tests/rust_binding_suite.py) runs the shared authorization cases with two local worker processes and a synthetic provider. It also records the compiled function's inputs and outputs in tests. A successful read must reach Rust twice and return only the selected field. In the paused read, Rust sees an active assignment on invocation and a cancelled assignment on release. The provider runs once and the worker gets a generic denial.
+
+The host passes the phase, verified alias or `None`, requested action and resource, current time, and either `None` or the tuple `(worker, recipient, resource, state, deadline)`. Rust returns `(reason, expire)`. Python validates the response and applies any expiry under the same lock as the lookup and audit event. Handles, retry keys, credentials and provider output stay in the host.
+
+A missing extension prevents Rust startup. A binding error or invalid response denies that phase without a Python retry. Before acting on an approval, the host checks that it agrees with the live caller, scope, state and deadline. Both engines reject nonfinite time on an active read and record an unavailable timestamp as `null`. Specialist `launch` and `bind` continue to use Python.
+
 ## Decision contract
 
 The trusted host verifies the channel and supplies the caller, phase, requested action and exact resource. It resolves the handle to a current metadata read assignment or supplies `None` for an unknown handle. The host supplies finite seconds on the same clock for both time values. Verification or state outages must block access at the host.
@@ -32,4 +56,4 @@ The Rust tests separately check invalid host inputs that fall outside the refere
 
 Serialize lookup, evaluation, transition and decision recording with cancellation. Release the lock for provider I/O. Verify identity again and load current state for release. A read admitted at 15 seconds and cancelled at 20 must see `Cancelled` at 25. Reusing the original active facts at 25 would still yield `Allow`. The [native test](src/tests.rs) demonstrates both outcomes.
 
-The [Python suite](../tests/test_authorization.py) continues to cover approval retries, audit redaction, channel binding, cancellation, late release and outages (PFL-008 through PFL-013). The separate Rust job checks decision parity and expiry ordering (PFL-014, PFL-056). Native bindings, runtime enforcement through Rust and performance comparisons remain future work.
+The [shared Python suite](../tests/test_authorization.py) covers approval retries, audit redaction, channel binding, cancellation, late release and outages (PFL-008 through PFL-013). Separate CI jobs check decision parity and the optional binding. Python still enforces access to the provider. Testing a broken SDK in isolation and measuring performance remain future work.

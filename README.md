@@ -86,7 +86,7 @@ python3 -m unittest discover -s tests -v
 
 To read the core implementation, start with [the example approval](tests/approval.example.json), then [the tool](authorization.py) and [the acceptance tests](tests/test_authorization.py).
 
-The optional [Rust authorization core](rust/README.md) checks individual decisions against the Python reference. The running tool still uses Python.
+The host uses Python by default. With the [optional Rust binding](rust/README.md#run-the-protected-tool-with-rust), the host can select `engine="rust"` to check both invocation and release of a metadata read. The Python host still owns assignments and provider access.
 
 ---
 
