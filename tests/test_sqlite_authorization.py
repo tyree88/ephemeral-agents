@@ -86,6 +86,13 @@ class SQLiteAuthorizationTests(AuthorizationCases, unittest.TestCase):
             self.read(self.approval())
         self.assertEqual(len(self.lab.calls), 1)
 
+        event = self.auth.events[-1]
+        self.assertEqual((event["time"], event["phase"], event["reason"]),
+                         (None, "release", "invalid_time"))
+        self.lab.now = 1
+        self.tool.provider = self.lab.metadata
+        self.assertEqual(self.read(self.approval()), {"region": "east"})
+
     def test_changed_scope_between_decisions_blocks_release(self):
         def change_scope(resource, request_id):
             result = self.lab.metadata(resource, request_id)

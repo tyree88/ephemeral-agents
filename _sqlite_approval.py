@@ -42,6 +42,10 @@ CREATE TABLE IF NOT EXISTS events (
 """
 
 
+class _InvalidTime(ValueError):
+    """An invalid clock sample denies the operation without a storage fault."""
+
+
 class _SQLiteApprovals(Authority):
     """One instance per host generation. Open a separate connection per operation."""
 
@@ -49,7 +53,7 @@ class _SQLiteApprovals(Authority):
         def checked_clock():
             now = clock()
             if type(now) not in (float, int) or not math.isfinite(now):
-                raise ValueError("Invalid authority time")
+                raise _InvalidTime("Invalid authority time")
             return now
 
         super().__init__(permissions, checked_clock, **options)
@@ -81,8 +85,6 @@ class _SQLiteApprovals(Authority):
             with db:
                 db.execute("BEGIN IMMEDIATE")
                 now = self.clock()
-                if type(now) not in (float, int) or not math.isfinite(now):
-                    raise ValueError("Invalid approval time")
                 prior = db.execute(
                     "SELECT reference FROM retries WHERE owner = ? AND key_hash = ?",
                     (owner, digest),
@@ -212,6 +214,17 @@ class _SQLiteApprovals(Authority):
                             self._transition(db, assignment, "expired", self.clock())
                     else:
                         return
+            except _InvalidTime:
+                # Do not sample a failing clock again to explain the denial.
+                self.events.append({
+                    "time": None, "request_id": request_id, "phase": phase,
+                    "assignment": assignment.reference if assignment else None,
+                    "principal": worker, "decision": "deny", "reason": "invalid_time",
+                    "worker": assignment.request.worker if assignment else None,
+                    "operation": assignment.request.action if assignment else None,
+                    "approved_resource": assignment.request.resource if assignment else None,
+                    "requested_resource": resource if resource in self.resources else None,
+                })
             except (sqlite3.Error, ValueError):
                 self._fenced = True
                 raise PermissionError("Access denied") from None
