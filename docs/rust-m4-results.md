@@ -120,3 +120,22 @@ python -B rust/bench/report.py < "$out/results.jsonl"
 To check the published tables without building Rust, run `python3 -B rust/bench/report.py < rust/bench/m4-v1.jsonl`. The summaries retain counts, times, throughput and peak bytes. They omit handles, raw audit records and provider payloads. The [controls](../rust/bench/test_benchmark.py) reject missing work, incorrect phase counts, unapproved replies, unequal provider calls, altered resources and incomplete pairs.
 
 The synthetic provider runs locally with memory authority. No models, network providers, SQLite timings, remote authorization, SDK-language portability tests or separate Rust host were included. Transferring protected execution would change the process boundary. Repeat the comparison with that transport if the maintainer elects to proceed.
+
+### Timer control
+
+Run this diagnostic separately to check for unresolved intervals. It never changes the timing samples or the budget.
+
+```sh
+out=$(mktemp -d)
+rustc -O -o "$out/ticks" - <<'RS'
+use std::time::Instant;
+fn main() {
+    let mut ns: Vec<_> = (0..10_000).map(|_| Instant::now().elapsed().as_nanos()).collect();
+    ns.sort_unstable();
+    println!("zero={} min_positive={} p50={} p95={} p99={}",
+        ns.iter().filter(|&&n| n == 0).count(),
+        ns.iter().find(|&&n| n > 0).unwrap(), ns[4999], ns[9499], ns[9899]);
+}
+RS
+"$out/ticks"
+```

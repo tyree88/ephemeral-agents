@@ -1,10 +1,12 @@
 """Opt-in controls for the measurement and report. No timing assertions."""
+from contextlib import redirect_stdout
 from fractions import Fraction
+from io import StringIO
 from pathlib import Path
 import sys
 import unittest
 
-from report import assess, collect, validate
+from report import assess, collect, tables, validate
 from workload import PENDING, SAMPLES, WARMUP, percentiles, schedule, track_engine
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -15,6 +17,14 @@ from scenario import Scenario
 
 
 class BenchmarkTests(unittest.TestCase):
+    def test_published_tables_match_every_trial(self):
+        output = StringIO()
+        with Path(__file__).with_name("m4-v1.jsonl").open() as lines, redirect_stdout(output):
+            tables(collect(lines))
+        report = (ROOT / "docs/rust-m4-results.md").read_text()
+        for table in output.getvalue().strip().split("\n\n"):
+            self.assertIn(table, report)
+
     def test_order_and_nearest_rank(self):
         for total in (WARMUP, SAMPLES):
             for lanes in (1, 10, 100):
