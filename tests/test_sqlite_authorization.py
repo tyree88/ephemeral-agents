@@ -355,3 +355,19 @@ class SQLiteAuthorizationTests(AuthorizationCases, unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.approval()
         self.assertFalse(self.lab.calls)
+
+    def test_denial_must_match_invocation_identity(self):
+        handle = self.approval()
+        self.denied(handle, resource="beta")
+        self.change("""UPDATE events SET snapshot=replace(snapshot, 'outside_assignment',
+                       'wrong_worker') WHERE phase='invoke'""")
+        self.denied(handle)
+        self.assertEqual(len(self.auth.history("reviewer")), 1)
+
+    def test_recipient_denial_cannot_describe_invocation(self):
+        handle = self.approval()
+        self.denied(handle, caller=self.b)
+        self.change("""UPDATE events SET snapshot=replace(snapshot, 'wrong_worker',
+                       'wrong_recipient') WHERE phase='invoke'""")
+        self.denied(handle)
+        self.assertEqual(len(self.auth.history("reviewer")), 1)

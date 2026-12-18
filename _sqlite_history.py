@@ -18,66 +18,71 @@ def _unique(items):
     return obj
 
 
-def _approval(s, ref, now):
-    require(s["reference"] == ref and re.fullmatch("[a-f0-9]{24}", ref))
-    require(re.fullmatch("[a-f0-9]{32}", s["generation"]))
-    require(re.fullmatch("[a-f0-9]{64}", s["key_hash"]))
-    require(s["state"] == "active" and s["worker"] == s["recipient"])
-    Request(s["worker"], s["action"], s["resource"], s["recipient"], s["duration"], "check")
-    require(type(s["owner"]) is str and s["owner"])
-    require(math.isfinite(s["deadline"]) and s["deadline"] == now + s["duration"] > now)
+def _approval(snapshot, ref, now):
+    require(snapshot["reference"] == ref and re.fullmatch("[a-f0-9]{24}", ref))
+    require(re.fullmatch("[a-f0-9]{32}", snapshot["generation"]))
+    require(re.fullmatch("[a-f0-9]{64}", snapshot["key_hash"]))
+    require(snapshot["state"] == "active" and snapshot["worker"] == snapshot["recipient"])
+    Request(snapshot["worker"], snapshot["action"], snapshot["resource"], snapshot["recipient"], snapshot["duration"], "check")
+    require(type(snapshot["owner"]) is str and snapshot["owner"])
+    require(math.isfinite(snapshot["deadline"]) and snapshot["deadline"] == now + snapshot["duration"] > now)
 
 
-def _decision(s, a, phase, now, pending, seen):
-    require(s["kind"] == "authorization" and s["phase"] == phase and s["time"] == now)
-    require(s["assignment"] == a["reference"] and s["worker"] == a["worker"])
-    require(s["operation"] == a["action"] and s["approved_resource"] == a["resource"])
-    key = s["request_id"]
+def _decision(snapshot, assignment, phase, now, pending, seen):
+    require(snapshot["kind"] == "authorization" and snapshot["phase"] == phase and snapshot["time"] == now)
+    require(snapshot["assignment"] == assignment["reference"] and snapshot["worker"] == assignment["worker"])
+    require(snapshot["operation"] == assignment["action"] and snapshot["approved_resource"] == assignment["resource"])
+    key = snapshot["request_id"]
     require(re.fullmatch("[a-f0-9]{24}", key))
-    allowed = s["reason"] == "approved"
-    require(s["decision"] == ("allow" if allowed else "deny"))
-    if allowed:
-        require(a["state"] == "active" and now < a["deadline"])
-        require(s["principal"] == a["worker"] and s["requested_resource"] == a["resource"])
-    else:
-        require(s["reason"] in ("wrong_worker", "wrong_recipient", "outside_assignment",
-                                "authority_unavailable", "invalid_time", "invalid_assignment",
-                                "unknown_assignment", "expired", "completed", "cancelled"))
-        if s["reason"] in ("expired", "completed", "cancelled"):
-            require(s["reason"] == a["state"])
+    reason = snapshot["reason"]
+    allowed = reason == "approved"
+    require(snapshot["decision"] == ("allow" if allowed else "deny"))
+    # A binding failure may deny independently of identity or state.
+    if reason != "authority_unavailable":
+        if snapshot["principal"] != assignment["worker"]:
+            require(reason == ("wrong_worker" if phase == "invoke" else "wrong_recipient"))
+        elif assignment["state"] != "active":
+            require(reason == assignment["state"])
+        else:
+            require(now < assignment["deadline"])
+            # The raw requested action is intentionally redacted. A matching
+            # resource alone cannot rule out assignment denied out-of-scope action.
+            require(allowed or reason == "outside_assignment")
+            if allowed:
+                require(snapshot["requested_resource"] == assignment["resource"])
     if phase == "invoke":
         require(key not in seen)
         seen.add(key)
         if allowed:
-            pending[key] = a["reference"]
+            pending[key] = assignment["reference"]
     else:
-        require(pending.pop(key, None) == a["reference"])
+        require(pending.pop(key, None) == assignment["reference"])
 
 
 def replay(db):
     facts, pending, seen = {}, {}, set()
     revision = 0
-    for e in db.execute("SELECT * FROM events ORDER BY revision"):
+    for event in db.execute("SELECT * FROM events ORDER BY revision"):
         revision += 1
-        require(e["revision"] == revision and e["version"] == 1)
-        require(re.fullmatch("[a-f0-9]{32}", e["event_id"]))
-        ref, phase, now = e["reference"], e["phase"], e["recorded_at"]
+        require(event["revision"] == revision and event["version"] == 1)
+        require(re.fullmatch("[a-f0-9]{32}", event["event_id"]))
+        ref, phase, now = event["reference"], event["phase"], event["recorded_at"]
         require(math.isfinite(now))
-        s = json.loads(e["snapshot"], object_pairs_hook=_unique)
+        snapshot = json.loads(event["snapshot"], object_pairs_hook=_unique)
         if phase == "approve":
             require(ref not in facts)
-            _approval(s, ref, now)
-            facts[ref] = s
+            _approval(snapshot, ref, now)
+            facts[ref] = snapshot
             continue
-        a = facts[ref]
-        require(s["generation"] == a["generation"])
+        assignment = facts[ref]
+        require(snapshot["generation"] == assignment["generation"])
         if phase in ("invoke", "release"):
-            _decision(s, a, phase, now, pending, seen)
+            _decision(snapshot, assignment, phase, now, pending, seen)
         else:
-            require(phase in ("cancelled", "completed", "expired") and a["state"] == "active")
-            require(s == {"generation": a["generation"], "state": phase})
-            require((phase == "expired") == (now >= a["deadline"]))
-            a["state"] = phase
+            require(phase in ("cancelled", "completed", "expired") and assignment["state"] == "active")
+            require(snapshot == {"generation": assignment["generation"], "state": phase})
+            require((phase == "expired") == (now >= assignment["deadline"]))
+            assignment["state"] = phase
 
     seq = db.execute("SELECT seq FROM sqlite_sequence WHERE name='events'").fetchall()
     require([r[0] for r in seq] == ([revision] if revision else []))

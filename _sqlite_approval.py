@@ -110,17 +110,17 @@ class _SQLiteApprovals(Authority):
         except (ValueError, TypeError, KeyError, OverflowError, RecursionError):
             self._fenced = True
             # Preserve both accounts before an operator repairs the working tables.
-            evidence = {t: [tuple(r) for r in db.execute(f"SELECT * FROM {t}")]
+            evidence = {t: [dict(r) for r in db.execute(f"SELECT * FROM {t}")]
                         for t in ("assignments", "retries", "events", "sqlite_sequence")}
             saved = db.execute("INSERT INTO disputes(generation, evidence) VALUES (?, ?)",
                                (self.generation, repr(evidence)))
             if saved.rowcount != 1:
                 raise sqlite3.IntegrityError("Missing dispute")
             # Keep retry tombstones even if repair discards a disputed row.
-            keys = {(r[0], r[1]) for r in evidence["retries"]}
+            keys = {(r["owner"], r["key_hash"]) for r in evidence["retries"]}
             for row in evidence["events"]:
                 try:
-                    snapshot = json.loads(row[-1])
+                    snapshot = json.loads(row["snapshot"])
                     owner, digest = snapshot["owner"], snapshot["key_hash"]
                     if isinstance(owner, str) and isinstance(digest, str):
                         keys.add((owner, digest))
