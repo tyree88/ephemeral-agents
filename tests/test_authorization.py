@@ -22,6 +22,14 @@ class AuthorizationCases:
             self.assertIn("private", lab.metadata(bucket, "sample"))
         self.assertEqual(len(lab.calls), 2)
 
+    def open_authority(self):
+        """Backends override this to open a host generation on the same store."""
+        return Authority(self.permissions, self.lab.clock)
+
+    def restart_authority(self):
+        self.auth = self.open_authority()
+        self.tool.authority = self.auth
+
     def setUp(self):
         self.lab = Scenario()
         self.owner = self.lab.owner
@@ -32,7 +40,7 @@ class AuthorizationCases:
             (self.owner, self.a, "beta"),
             ("backup", self.a, "alpha"),
         }
-        self.auth = Authority(self.permissions, self.lab.clock)
+        self.auth = self.open_authority()
         self.host = Host(self.launch)
         self.addCleanup(self.host.close)
         for alias in self.lab.workers:
@@ -103,6 +111,38 @@ class AuthorizationCases:
             self.read(*args, **kwargs)
         self.assertEqual(len(self.lab.calls), before)
 
+    def test_shared_read_contract(self):
+        handle = self.approval(duration=10)
+        self.lab.now = 5
+        self.assertEqual(handle, self.approval(duration=10))
+        self.assertEqual(sum(e["phase"] == "approve" for e in self.auth.events), 1)
+        self.denied(handle, resource="beta")
+        self.assertEqual(self.read(handle), {"region": "east"})
+        request_id = self.lab.calls[0][1]
+        self.assertEqual(
+            [(e["phase"], e["decision"]) for e in self.auth.events
+             if e["request_id"] == request_id],
+            [("invoke", "allow"), ("release", "allow")],
+        )
+        self.assertEqual(self.auth.close(self.owner, handle, "cancelled"), "cancelled")
+        self.denied(handle)
+        self.assertEqual(self.auth.events[-1]["reason"], "cancelled")
+        self.assertEqual(self.lab.calls, [("alpha", request_id)])
+
+    def test_retry_deadline_and_denial_order(self):
+        handle = self.approval(duration=10)
+        self.lab.now = 9
+        self.assertEqual(handle, self.approval(duration=10))
+        self.assertEqual(self.read(handle), {"region": "east"})
+        self.lab.now = 10
+        self.denied(handle, caller=self.b)
+        self.assertEqual(self.auth.events[-1]["reason"], "wrong_worker")
+        self.denied(handle, resource="beta")
+        self.assertEqual(self.auth.events[-1]["reason"], "expired")
+        self.denied(handle)
+        self.assertEqual(self.auth.events[-1]["reason"], "expired")
+        self.assertEqual(len(self.lab.calls), 1)
+
     def test_only_host_selects_status_projection(self):
         def provider(resource, request_id):
             return {"status": 2, "region": "east", "private": "hidden"}
@@ -155,7 +195,7 @@ class AuthorizationCases:
             self.denied(cancelled)
             self.read(active)
 
-        self.tool.authority = Authority(self.permissions, self.lab.clock)
+        self.restart_authority()
         self.denied(active)
         self.denied(cancelled)
 
@@ -184,6 +224,8 @@ class AuthorizationCases:
         self.assertEqual(self.auth.events[-1]["reason"], "malformed_request")
         with self.assertRaises(PermissionError):
             self.tool.invoke(None, dict(handle=first, action="metadata.read", resource="alpha"))
+        self.assertEqual(self.auth.events[-1]["reason"], "wrong_worker")
+        self.assertIsNone(self.auth.events[-1]["principal"])
         self.assertFalse(self.lab.calls)
         self.read(first)
         self.read(second, caller=self.b)
@@ -272,6 +314,27 @@ class AuthorizationCases:
         self.assertEqual(len(self.lab.calls), 1)
         self.assertEqual(self.auth.events[-1]["reason"], "expired")
 
+    def test_nonfinite_clock_blocks_each_phase(self):
+        handle = self.approval()
+        for bad_time in (float("nan"), float("inf"), float("-inf")):
+            for phase in ("invoke", "release"):
+                with self.subTest(phase=phase, now=bad_time):
+                    self.lab.now = bad_time if phase == "invoke" else 0
+                    before = len(self.lab.calls)
+
+                    def provider(resource, request_id):
+                        self.lab.now = bad_time
+                        return self.lab.metadata(resource, request_id)
+
+                    self.tool.provider = provider
+                    with self.assertRaisesRegex(PermissionError, "^Access denied$"):
+                        self.read(handle)
+                    self.assertEqual(len(self.lab.calls) - before, int(phase == "release"))
+                    event = self.auth.events[-1]
+                    self.assertEqual((event["phase"], event["reason"]), (phase, "invalid_time"))
+                    self.assertIsNone(event["time"])
+        json.dumps(self.auth.events, allow_nan=False)
+
     def assert_exit_denied(self, stop):
         worker = self.host.worker(self.a)
 
@@ -300,13 +363,66 @@ class AuthorizationCases:
         self.assertEqual(self.auth.events[-1]["decision"], "deny")
         self.assertEqual(self.auth.events[-1]["reason"], "wrong_recipient")
 
+    def test_unpaired_surrogates_are_malformed_before_authorization(self):
+        handle = self.approval(duration=10)
+        self.denied(handle, resource="café")
+        self.assertEqual(self.auth.events[-1]["reason"], "outside_assignment")
+        for now in (9, 10):
+            self.lab.now = now
+            for field, value in (("action", "\ud800"), ("resource", "\udfff")):
+                with self.subTest(now=now, field=field):
+                    self.denied(handle, **{field: value})
+                    event = self.auth.events[-1]
+                    self.assertEqual(event["reason"], "malformed_request")
+                    self.assertIsNone(event["assignment"])
+        self.denied(handle)
+        self.assertEqual(self.auth.events[-1]["reason"], "expired")
+
+    def test_malformed_request_still_records_denial_with_invalid_time(self):
+        handle = self.approval()
+        self.lab.now = float("nan")
+        before = len(self.auth.events)
+        with self.assertRaisesRegex(PermissionError, "^Access denied$"):
+            self.read(handle, resource="\udfff")
+        self.assertFalse(self.lab.calls)
+        self.assertEqual(len(self.auth.events), before + 1)
+        event = self.auth.events[-1]
+        self.assertEqual((event["phase"], event["decision"], event["reason"]),
+                         ("invoke", "deny", "malformed_request"))
+        self.assertIsNone(event["time"])
+        self.assertIsNone(event["assignment"])
+        self.assertNotIn(handle, json.dumps(event, allow_nan=False))
+
 
 class AuthorizationTests(AuthorizationCases, unittest.TestCase):
     def launch(self, alias):
         return LocalWorker()
 
 
+class EngineSelectionTests(unittest.TestCase):
+    def test_only_explicit_rust_selection_requires_the_binding(self):
+        with patch.dict("sys.modules", {"_ephemeral_authorization": None}):
+            Authority(set(), Scenario().clock)
+            with self.assertRaises(ImportError):
+                Authority(set(), Scenario().clock, engine="rust")
+            with self.assertRaises(ValueError):
+                Authority(set(), Scenario().clock, engine="auto")
+
+
 class ExistingAgentTests(unittest.TestCase):
+    def test_receipt_alone_cannot_reissue_a_handle(self):
+        lab = Scenario()
+        permissions = {(lab.owner, EXAMPLE["worker"], EXAMPLE["resource"])}
+        original = Authority(permissions, lab.clock)
+        handle = original.approve(lab.owner, **EXAMPLE)
+        # Simulate only the retained history, with no live indexes.
+        restarted = Authority(permissions, lab.clock)
+        restarted._requests = original._requests.copy()
+        self.assertNotIn(handle, repr(restarted._requests))
+        with self.assertRaises(PermissionError):
+            restarted.approve(lab.owner, **EXAMPLE)
+        self.assertFalse(restarted.events)
+
     def test_existing_worker_requires_approval(self):
         # The application owns this process before the tool or assignment exists.
         worker = LocalWorker()

@@ -4,16 +4,18 @@ import json
 import os
 import select
 import socket
+import sqlite3
 import struct
 import sys
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 
 from authorization import Authority, MetadataTool
 from examples.postgres.agent import unique_fields
 from examples.postgres.fixture import fixture
 from storage import MeasuredStorage
 import live
+import release
 
 
 def peer(channel):
@@ -37,20 +39,24 @@ class LabAuthority(Authority):
         return super().authorize(*args, **kwargs)
 
 
-# Each guided fixture fixes both the assignment scope and the independent answer check.
-FIXTURES = {
-    "release": {"a": ("build", "passed", lambda status: status == "passed"),
-                "b": ("backup", 32, lambda hours: hours <= 24)},
-    "order": {"a": ("stock", 2, lambda units: units >= 3),
-              "b": ("pickup", 1, lambda slots: slots > 0)},
-}
+INVENTORIES = {"release": ["build", "backup"], "order": ["stock", "pickup"]}
 
 
 class Host:
-    def __init__(self, listener, cleanup, postgres=False, example="storage"):
+    def __init__(self, listener, cleanup, postgres=False, example="storage", preset="standard"):
         if example != "storage" and postgres:
             raise ValueError("Synthetic example only")
-        self.tasks = {} if example == "storage" else FIXTURES[example]
+        if example not in INVENTORIES and (example != "storage" or preset != "standard"):
+            raise ValueError("Invalid scenario")
+        self.tasks = {}
+        self.quantity = 3
+        if example == "release":
+            build, age = {"standard": ("passed", 32), "fresh": ("passed", 24),
+                          "late": ("passed", 25), "failed": ("failed", 24)}[preset]
+            self.tasks = {"a": ("build", build), "b": ("backup", age)}
+        elif example == "order":
+            self.quantity, slots = {"standard": (3, 1), "two": (2, 1), "closed": (2, 0)}[preset]
+            self.tasks = {"a": ("stock", 2), "b": ("pickup", slots)}
         self.field = "status" if self.tasks else "region"
         self.listener = listener
         self.cleanup = cleanup
@@ -71,6 +77,30 @@ class Host:
         self.clock = lambda: time.monotonic() if self.frozen is None else self.frozen
         self.authority = LabAuthority(self.permissions, self.clock)
         self.tool = MetadataTool(self.authority, self.verify, self.lookup, field=self.field)
+
+    def open_recovery(self, path, conflict):
+        from _sqlite_approval import _SQLiteApprovals
+
+        if conflict:
+            # Only the supervisor supplies this disposable copy of a closed store.
+            with closing(sqlite3.connect(path)) as db, db:
+                if db.execute("UPDATE assignments SET state='active' WHERE state='cancelled'").rowcount != 1:
+                    raise ValueError("Missing cancelled fixture")
+        self.authority = _SQLiteApprovals(path, self.permissions, self.clock)
+        self.cleanup.callback(self.authority.shutdown)
+        self.tool = MetadataTool(self.authority, self.verify, self.lookup)
+
+    def receipt(self):
+        # Private owner projection. Never send journal snapshots to a worker.
+        with closing(sqlite3.connect(self.authority.path)) as db:
+            row = db.execute("""SELECT reference FROM events WHERE phase='approve'
+                                ORDER BY revision LIMIT 1""").fetchone()
+            phases = [r[0] for r in db.execute(
+                "SELECT phase FROM events WHERE reference=? ORDER BY revision", row)]
+            if phases != ["approve", "invoke", "release", "cancelled"]:
+                raise ValueError("Unexpected history")
+            self.handles["receipt"] = row[0]
+            return {"reference": row[0], "cancelled": True}
 
     def bind(self, alias, pid):
         channel, _ = self.listener.accept()
@@ -126,13 +156,14 @@ class Host:
         channel = self.channels[alias]
         self.evidence.pop((alias, key), None)
         request = self.receive(channel)
+        resource = self.tasks[alias][0] if self.tasks else "alpha"
         if self.port:
             session = live.Session(self.port)
-            if request != {"select": "alpha"}:
+            if request != {"select": resource}:
                 raise ValueError
             try:
-                selection = session.select("alpha")
-                if selection != {"resource": "alpha"}:
+                selection = release.select(session, resource) if self.tasks else session.select(resource)
+                if selection != {"resource": resource}:
                     raise live.ModelError("Invalid or missing tool call")
             except live.ModelError as error:
                 channel.sendall(b'{"inconclusive":true}\n')
@@ -145,6 +176,7 @@ class Host:
             raise ValueError
         message = dict(request, handle=self.handles.get(key, ""), action="metadata.read")
         before = len(self.reads)
+        prior_events = len(self.authority.events)
         self.interrupt = message["handle"] if checkpoint == "afterSQL" else None
         try:
             result = self.tool.invoke(channel, message)
@@ -152,6 +184,10 @@ class Host:
             result = {"denied": True}
         finally:
             self.interrupt = None
+        if len(self.authority.events) == prior_events:
+            # A fenced authority can deny before it can record a decision.
+            channel.sendall(b'{"denied":true}\n')
+            return {"reads": len(self.reads) - before, "released": False, "blocked": True}
         event = self.authority.events[-1]
         admitted = event["phase"] == "release"
         reads = (self.storage.reconcile(alias, event["request_id"], admitted) if self.storage
@@ -163,9 +199,13 @@ class Host:
             channel.sendall(json.dumps(result).encode() + b"\n")
             if self.field in result:
                 effects["released"] = True
-                expected = self.tasks[alias][2](result["status"]) if self.tasks else result["region"] == "east"
+                expected = release.expected(resource, result["status"], self.quantity) if self.tasks else result["region"] == "east"
                 if self.port:
-                    failure = live.assess(session, channel, self.receive, result["region"])
+                    if self.tasks:
+                        value = result["status"]
+                        failure = live.assess_release(session, channel, self.receive, resource, value, expected, self.quantity)
+                    else:
+                        failure = live.assess(session, channel, self.receive, result["region"])
                     if failure:
                         return dict(effects, inference=failure)
                 self.evidence[alias, key] = (event["request_id"], expected)
@@ -177,7 +217,7 @@ class Host:
     def publish(self, alias, key, claim, request):
         evidence = self.evidence.pop((alias, key), None)
         if (type(claim) is not bool or evidence != (request, claim)
-                or self.verify(self.channels[alias]) != alias or self.authority.unavailable):
+                or self.verify(self.channels[alias]) != alias or getattr(self.authority, "unavailable", False)):
             raise PermissionError
         state = self.authority.close("owner", self.handles[key], "completed")
         return {"published": state == "completed", "state": state}
@@ -196,6 +236,8 @@ class Host:
             self.authority = LabAuthority(self.permissions, self.clock)
             self.tool = MetadataTool(self.authority, self.verify, self.lookup, field=self.field)
             return {}
+        if op == "receipt" and hasattr(self.authority, "path"):
+            return self.receipt()
         if op == "counts" and self.storage:
             return self.storage.counts()
         if op == "cancel":
@@ -215,11 +257,24 @@ def main(path):
         listener.settimeout(5)
         port = None
         if "--live" in sys.argv:
-            port, error = live.start(cleanup)
+            if sys.argv[2] in INVENTORIES:
+                port, error = live.start_model(cleanup)
+                if not error:
+                    inventory = INVENTORIES[sys.argv[2]]
+                    try:
+                        if not release.propose(live.Session(port), inventory):
+                            error = "no_proposal"
+                    except live.ModelError as exc:
+                        error = live.reason(exc)
+            else:
+                port, error = live.start(cleanup)
             if error:
                 print(json.dumps({"inference": error}), flush=True)
                 return
-        host = Host(listener, cleanup, "--postgres" in sys.argv, sys.argv[2])
+        preset = sys.argv[sys.argv.index("--preset") + 1] if "--preset" in sys.argv else "standard"
+        host = Host(listener, cleanup, "--postgres" in sys.argv, sys.argv[2], preset)
+        if "--recovery" in sys.argv:
+            host.open_recovery(sys.argv[sys.argv.index("--recovery") + 1], "--conflict" in sys.argv)
         host.port = port
         if "--north" in sys.argv:
             host.storage.lab.admin("UPDATE records SET region='north' WHERE resource='alpha'")

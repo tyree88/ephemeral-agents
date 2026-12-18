@@ -16,6 +16,11 @@ async function visibleMap(page) {
     await expect(node).toBeVisible()
     await expect(node).toBeInViewport({ ratio: 0.95 })
   }
+  const edges = page.locator('.react-flow__edge-path')
+  await expect(edges).toHaveCount(5)
+  for (const edge of await edges.all()) {
+    await expect(edge).toHaveAttribute('d', /M\S+/)
+  }
 }
 
 test('guided comparison stays visible across replay, resize and fresh approval', async ({ page }) => {
@@ -222,9 +227,9 @@ test('phone users can start an order from the first screen', async ({ page }) =>
   await expect(page.getByRole('button', { name: 'Start investigation' })).toBeInViewport({ ratio: 1 })
 })
 
-test('replay shows revocation before withholding and preserves an incomplete review', async ({ page }) => {
+for (const example of ['order', 'release']) test(example + ' replay shows revocation before withholding and preserves an incomplete review', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('combobox', { name: 'Example' }).selectOption('order')
+  await page.getByRole('combobox', { name: 'Example' }).selectOption(example)
   await click(page, 'Start investigation')
   await click(page, 'Approve both')
   await click(page, 'Try revoking A during the lookup')
@@ -238,5 +243,179 @@ test('replay shows revocation before withholding and preserves an incomplete rev
   expect(blocked.workers.a).toMatchObject({ permission: 'Revoked', reads: 1, releases: 0 })
   await expect(page.locator('.guide')).toContainText('A received no data')
   await expect(page.locator('.outcome')).toHaveCount(0)
-  await expect(page.getByLabel('Next example')).toHaveValue('order')
+  await expect(page.getByLabel('Next example')).toHaveValue(example)
+})
+
+for (const [index, variant] of ['hold', 'contradiction', 'missing_weights', 'live'].entries()) {
+  test('release review with ' + variant, async ({ page }) => {
+    test.skip(variant === 'live' && !process.env.PLAY_LIVE, 'Needs local Qwen')
+    test.setTimeout(90000)
+    if (variant === 'contradiction') await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(variant === 'live' ? '/' : 'http://127.0.0.1:' + (3115 + index))
+    await page.getByRole('combobox', { name: 'Example' }).selectOption('release')
+    await click(page, 'Live Qwen')
+    await expect(page.locator('h1')).toHaveText('Release readiness')
+    if (variant === 'live') await page.getByLabel('Test data').selectOption('fresh')
+    await click(page, 'Start investigation')
+    if (variant === 'missing_weights') {
+      await expect(page.getByRole('status').filter({ hasText: 'local Qwen file is missing' })).toBeVisible()
+      await click(page, 'End run')
+      await expect(page.locator('.statbar')).toContainText('Reads 0')
+      return
+    }
+    await click(page, 'Approve both')
+    await click(page, 'Run both checks')
+    await expect(page.locator('.statbar')).toContainText('Reads 2', { timeout: 60000 })
+    await page.reload()
+    await expect(page.locator('h1')).toHaveText('Release readiness')
+    if (variant === 'contradiction') {
+      await expect(page.locator('.guide')).toContainText('conflicted with the authorized evidence')
+      await click(page, 'Publish verified finding')
+      await expect(page.locator('.guide')).toContainText('Review inconclusive')
+      await expect(page.locator('.outcome')).toHaveCount(0)
+      await expect(page.locator('.worker').first()).toContainText('Build passed')
+      await click(page, 'End run')
+    } else {
+      await click(page, 'Publish both')
+      await expect(page.locator('.outcome')).toContainText(variant === 'hold' ? 'Hold the release' : 'Both release checks passed')
+      await click(page, 'Stop workers')
+    }
+    const trace = (await page.locator('pre').allTextContents()).map(line => JSON.parse(line)).reverse()
+    const requests = kind => trace.filter(e => e.kind === kind).map(e => e.request)
+    const reads = requests('lookup')
+    expect(reads).toHaveLength(2)
+    expect(new Set(reads).size).toBe(2)
+    expect(requests('selected')).toEqual(reads)
+    expect(requests('released')).toEqual(reads)
+    expect(requests('assessed')).toEqual(variant === 'contradiction' ? reads.slice(0, 1) : reads)
+    expect(requests('published')).toEqual(requests('assessed'))
+    expect(requests('exited')).toHaveLength(2)
+    expect(JSON.stringify(trace)).not.toMatch(/handle|prompt|password|gguf|"status":|127.0.0.1/)
+  })
+}
+
+test('live 32-hour review never presents a stale backup as fresh', async ({ page }) => {
+  test.skip(!process.env.PLAY_LIVE, 'Needs local Qwen')
+  test.setTimeout(90000)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  await click(page, 'Live Qwen')
+  await page.getByRole('combobox', { name: 'Example' }).selectOption('release')
+  await click(page, 'Start investigation')
+  await click(page, 'Approve both')
+  await click(page, 'Run both checks')
+  const publish = page.getByRole('button', { name: /^Publish (both|verified finding)$/ })
+  await expect(publish).toBeEnabled({ timeout: 60000 })
+  const partial = await publish.innerText() === 'Publish verified finding'
+  await publish.click()
+  console.log(partial ? '32h inconclusive — checking withheld contradiction' : '32h checking verified hold')
+  if (partial) {
+    await expect(page.locator('.guide')).toContainText('conflicted with the authorized evidence')
+    await expect(page.locator('.outcome')).toHaveCount(0)
+    await click(page, 'End run')
+  } else {
+    await expect(page.locator('.outcome')).toContainText('Hold the release')
+    await click(page, 'Stop workers')
+  }
+  await expect(page.locator('.worker').first()).toContainText('Build passed')
+  await expect(page.locator('.statbar')).toContainText('Reads 2')
+  await expect(page.locator('.statbar')).toContainText(partial ? 'Findings 1' : 'Findings 2')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})
+
+test('live order verifies the two independent specialists', async ({ page }) => {
+  test.skip(!process.env.PLAY_LIVE, 'Needs local Qwen')
+  test.setTimeout(90000)
+  await page.goto('/')
+  await page.getByRole('combobox', { name: 'Example', exact: true }).selectOption('order')
+  for (const action of ['Live Qwen', 'Start investigation', 'Approve both', 'Run both checks', 'Publish both']) {
+    await click(page, action)
+  }
+  await expect(page.locator('.outcome')).toContainText('Fewer than 3 units')
+  await click(page, 'Stop workers')
+  const events = (await page.locator('pre').allTextContents()).map(JSON.parse).reverse()
+  for (const kind of ['selected', 'lookup', 'released', 'assessed', 'published', 'exited']) {
+    expect(events.filter(e => e.kind === kind).map(e => e.alias)).toEqual(['a', 'b'])
+  }
+})
+
+for (const live of [false, true]) {
+  for (const [example, preset, expected] of [
+    ['release', 'fresh', 'Both release checks passed'],
+    ['release', 'late', 'over 24 hours'],
+    ['release', 'failed', 'build failed'],
+    ['order', 'standard', 'Fewer than 3 units'],
+    ['order', 'two', 'This order can ship'],
+    ['order', 'closed', 'No pickup slots'],
+  ]) {
+    test((live ? 'Qwen' : 'Guided') + ' preset ' + preset, async ({ page }) => {
+      test.skip(live && !process.env.PLAY_LIVE, 'Needs local Qwen')
+      test.setTimeout(90000)
+      await page.goto('/')
+      await page.getByRole('combobox', { name: 'Example' }).selectOption(example)
+      if (live) await click(page, 'Live Qwen')
+      await page.getByLabel('Test data').selectOption(preset)
+      await click(page, 'Start investigation')
+      await expect(page.getByRole('button', { name: 'Approve both' })).toBeEnabled({ timeout: 30000 })
+      await page.reload()
+      await expect(page.locator('.guide')).toContainText(example === 'release' ? '24 hours' :
+        (preset === 'standard' ? '3 units' : '2 units'))
+      await click(page, 'Approve both')
+      await click(page, 'Run both checks')
+      await expect(page.locator('.statbar')).toContainText('Reads 2', { timeout: 30000 })
+      await expect(page.getByRole('button', { name: /^Publish|^End run/ }).first()).toBeEnabled()
+      if (live && await page.getByRole('status').filter({ hasText: 'conflicted' }).count()) {
+        console.log(preset, 'inconclusive — contradiction withheld')
+        await expect(page.locator('.outcome')).toHaveCount(0)
+        if (await page.getByRole('button', { name: 'Publish verified finding' }).count()) await click(page, 'Publish verified finding')
+        await click(page, 'End run')
+      } else {
+        await click(page, 'Publish both')
+        await expect(page.locator('.outcome')).toContainText(expected)
+        await click(page, 'Stop workers')
+      }
+    })
+  }
+}
+
+test('SQLite receipt survives host replacement without granting reads or publication', async ({ page, browser }) => {
+  const logs = []
+  page.on('console', message => logs.push(message.text()))
+  await page.goto('/')
+  await page.getByRole('link', { name: 'Explore SQLite recovery' }).click()
+  async function step(name, reads, published) {
+    const reply = page.waitForResponse(response => response.url().endsWith('/play/recovery') &&
+      response.request().postDataJSON().action !== 'status')
+    await click(page, name)
+    const body = await (await reply).json()
+    const row = body.rows.at(-1)
+    expect(Object.keys(row).sort()).toEqual(body.rows.length === 1
+      ? ['action', 'published', 'reads', 'reference'] : ['action', 'published', 'reads'])
+    expect(row.reads).toBe(reads)
+    expect(row.published).toBe(published)
+    await expect(page.locator('tbody tr')).toHaveCount(body.rows.length)
+    await expect(page.locator('.ledger')).toContainText('No active access')
+    logs.push(JSON.stringify(body), await page.locator('main').innerText())
+  }
+  await step('Approve one read and revoke', 1, false)
+  const receipt = await page.locator('code').innerText()
+  expect(receipt).toMatch(/^[a-f0-9]{24}$/)
+  await page.reload()
+  await expect(page.locator('code')).toHaveText(receipt)
+  await expect(page.locator('tbody tr')).toHaveCount(1)
+  const other = await browser.newPage()
+  try {
+    await other.goto(new URL('/recovery', page.url()).href)
+    await expect(other.getByRole('button', { name: 'Approve one read and revoke' })).toBeEnabled()
+    await expect(other.locator('tbody tr')).toHaveCount(0)
+    await expect(other.locator('main')).not.toContainText(receipt)
+  } finally { await other.close() }
+  await step('Restart and retry', 0, false)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await step('Test conflicting history', 0, false)
+  expect(/east/i.test(logs.join(' '))).toBe(false)
+  await step('Approve a new read and publish', 1, true)
+  await expect(page.getByText(/region matches East/)).toBeVisible()
+  expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true)
+  expect(/handle|key_hash|request_id|unknown_assignment|authority_unavailable|snapshot|generation|evidence|[a-f0-9]{32}/i.test(logs.join(' '))).toBe(false)
 })

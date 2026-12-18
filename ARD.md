@@ -33,6 +33,42 @@ The authority delivers a handle to the assigned worker through a trusted channel
 - Unknown identity, ambiguous resource, missing assignment, verifier error or unavailable state denies the operation. An outage is not a terminal transition. Recovery must preserve prior cancellations. A local authority restart invalidates all outstanding handles. Reapproval requires a fresh handle.
 - External denial should reveal no other worker's assignment details. Restricted audit events include request ID, non-secret assignment reference, principal, operation, resource alias, decision, reason, timestamp and provider correlation ID when admitted. Never record usable handles or tokens.
 
+## Restart boundaries
+
+The default Python host keeps authority in memory. In the [opt-in SQLite experiment](docs/sqlite-recovery.md), the host owns the live binding and the database retains the approval and subsequent decisions. The synthetic resource provider remains separate from the SQLite authority store.
+
+```mermaid
+flowchart TD
+    Start[New host with empty live bindings] --> Mode{Backend}
+    Mode -->|Memory| Ready[Await verified execution and owner approval]
+    Mode -->|SQLite| Replay[Take exclusive lease and replay journal]
+    Replay --> Compare{Rows and retries agree with history?}
+    Compare -->|No or unresolved dispute| Fence[Block work and preserve evidence]
+    Fence --> Repair[Independent repair and audited reconciliation]
+    Repair -->|Shutdown and restart| Start
+    Compare -->|Yes and no dispute| Ready
+    Ready -->|Fresh key and approval| Live[New assignment and live handle]
+    Live --> Invoke[Verify invocation]
+    Invoke -->|Allowed| Provider[Read provider outside transaction]
+    Provider --> Release[Recheck identity, scope, state and time]
+    Release -->|Allowed| Worker[Deliver filtered field to worker]
+    Worker --> Publish[Check evidence, worker and completion before publication]
+```
+
+The diagram shows the Playground recovery path. Failed checks withhold the protected effect. A recorded authorization alone proves neither delivery nor publication. During provider I/O another connection can commit cancellation. If cancellation wins before release, the tool withholds the pending result. Replay never supplies a worker binding or a finding.
+
+### Principle coverage on one host
+
+These local observations use the [principles proposal](https://github.com/tyree88/ephemeral-agents/pull/105) and later draft titles. The proposal remains under review. P27, P28 and P32 refer to extensions beyond the original 26 principles.
+
+| Principle | Evidence and remaining limit |
+| --- | --- |
+| P03 execution identity, P06 fresh decisions and P20 trusted time | [Shared tests](tests/test_authorization.py) check invocation, recipient and exact expiry. The host authenticates the replacement. Old deadlines never authorize a new generation. |
+| P17 portability | [T1–T9](SPEC.md#persistent-authorization-and-recovery) run with two local stores on Python. Rust decision tests do not establish equivalent storage or enforcement. |
+| P22 revocation precedence and P32 finality | [Failure and restart tests](tests/test_sqlite_authorization.py) show that uncertain withdrawal blocks the running host. No independent revocation store, suspension or automatic resumption is implemented. |
+| P27 history verification | [Local replay](docs/sqlite-recovery.md#reconcile-a-dispute) detects conflicting records. Coordinated rollback and independent checkpoints remain outside the experiment. |
+| P25 reference lifecycle and P28 separation of history, authority and disclosure | [Playground recovery](examples/example-app/runtime/recovery.mjs) exposes a receipt to the local owner. A replacement worker sees only a generic refusal on retry. General policy-controlled history disclosure remains proposed. |
+
 ## Local implementation choices
 
 Use Python's standard library for the first local slice unless an existing project constraint emerges. A trusted parent owns state and gives each child an independent private communication channel. The parent binds each channel to the worker it started and derives the principal from that channel. Client-supplied identity fields have no authority. Keep simulated owners and clock controls outside the worker interface. Run the local suite with `python3 -m unittest discover -s tests`.

@@ -25,3 +25,24 @@ for (const [index, scenario] of ['expiry', 'outage', 'shutdown'].entries()) {
     return run
   })
 }
+
+// These isolated browser fixtures simulate inference only. The real host still
+// enforces approval, worker scope, provider effects and final publication.
+for (const [index, variant] of ['hold', 'contradiction', 'missing_weights'].entries()) {
+  serve(3115 + index, () => {
+    const run = new Investigation()
+    run.openLive = async options => {
+      if (variant === 'missing_weights') throw Object.assign(new Error(), { inference: variant })
+      const { openHost } = await import('../runtime/bridge.mjs')
+      const host = await openHost({ ...options, live: false })
+      const read = host.read
+      host.read = async (alias, ...args) => {
+        const result = await read(alias, ...args)
+        if (variant === 'contradiction' && alias === 'b') return { ...result, inference: variant }
+        return result
+      }
+      return host
+    }
+    return run
+  })
+}

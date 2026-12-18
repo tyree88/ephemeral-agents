@@ -1,0 +1,23 @@
+.recovery { max-width:940px; padding-block:40px; line-height:1.5 }
+.recovery a { color:var(--violet); display:inline-flex; align-items:center; gap:7px; font-weight:650 }
+.recovery .heading { margin-bottom:10px }
+.recovery p { color:var(--muted); max-width:66ch }
+.recovery .ledger { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin:26px 0 16px }
+.recovery section,.recovery .record { padding:24px; background:white; border:1px solid var(--line); border-radius:16px }
+.recovery section:last-child { background:#e6f6f0; color:#095a4e }
+.recovery strong { display:block; margin:16px 0 4px; font-size:21px; letter-spacing:-.6px }
+.recovery code { font:14px 'IBM Plex Mono',monospace; overflow-wrap:anywhere }
+.recovery table { width:100%; border-collapse:collapse; text-align:left }
+.recovery caption { text-align:left; font-size:20px; font-weight:700; margin-bottom:12px }
+.recovery th,.recovery td { padding:10px 0; border-bottom:1px solid var(--line); font-weight:550 }
+.recovery thead { font-size:14px; color:var(--muted) }
+.recovery tr > :not(:first-child) { text-align:right; padding-left:14px }
+.recovery .next { padding-top:22px }
+.recovery h2 { margin-bottom:8px }
+@media(max-width:650px) {
+  .recovery { padding-block:20px }
+  .recovery .ledger { grid-template-columns:1fr; gap:10px }
+  .recovery section,.recovery .record { padding:16px }
+  .recovery table { font-size:14px }
+  .recovery strong { margin-top:6px }
+}

@@ -54,3 +54,21 @@ test('each specialist has its own scope and the host checks the finding', async 
     alias: 'b', key: 'review', request: result.request, claim: true,
   })).rejected)
 })
+
+test('order rejects swapped resources and evidence from a release', async t => {
+  const prior = await openHost({ example: 'release' })
+  t.after(() => prior.close())
+  await prior.start('a')
+  await prior.command('approve', { alias: 'a', key: 'one', resource: 'build' })
+  const build = await prior.read('a', 'one', 'build')
+  const host = await openHost({ example: 'order' })
+  t.after(() => host.close())
+  await host.start('a')
+  const task = { alias: 'a', key: 'one' }
+  assert.equal((await host.read('a', 'one', 'stock')).reads, 0)
+  assert.ok((await host.command('approve', { ...task, resource: 'stock' })).approved)
+  assert.equal((await host.read('a', 'one', 'pickup')).reads, 0)
+  const stock = await host.read('a', 'one', 'stock')
+  assert.equal(stock.finding, false)
+  assert.ok((await host.command('publish', { ...task, request: build.request, claim: stock.finding })).rejected)
+})

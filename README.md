@@ -49,6 +49,18 @@ sequenceDiagram
     Tool->>Auth: Check #1: Active?
     Auth-->>Tool: Deny (cancelled)
     Tool-->>Agent: Denied (0 storage reads)
+
+    opt Restart the local authority
+        Note over Tool,Auth: Retire old handles and execution bindings
+        alt Default memory
+            Note over Auth: No prior history
+        else SQLite experiment
+            Note over Auth: Replay journal and compare rows
+            Note over Auth: Block work on disagreement
+        end
+        Agent->>Tool: Present old handle
+        Tool-->>Agent: Denied (0 storage reads)
+    end
 ```
 
 **Three rules behind the flow:**
@@ -59,7 +71,7 @@ sequenceDiagram
 
 ---
 
-## Try it in 60 seconds
+## Try it locally
 
 ### 1. Visual Playground (Node 26 + Python 3.12 on macOS/Linux)
 
@@ -69,22 +81,33 @@ npm ci
 npm run dev
 ```
 
+If port 3100 is busy, use `PORT=3187 npm run dev` and open the same paths on port 3187.
+
 1. Open [the local Playground](http://127.0.0.1:3100) and click **Start investigation** (launches two independent workers, **Agent A** and **Agent B**, against the same resource).
 2. Approve both agents and run both checks.
 3. **Revoke A**, retry both checks, and watch **A** get denied (`0` new reads) while **B** completes.
 4. Click **Reapprove A** to see the same running worker resume with a fresh assignment.
 
-Switch **Example** between **storage region review**, **release readiness**, and **order fulfillment**, or toggle Docker PostgreSQL and **Live Qwen** (local LLM). See [Walkthrough & limits](examples/example-app/README.md) and the [Playground architecture diagram](docs/playground.svg).
+Switch **Example** between **storage region review**, **release readiness**, and **order fulfillment**, then try **Live Qwen** for any of the three. Compare a 24-hour backup with a 32-hour backup, or request three units when only two are available. Watch which findings the host can verify before you publish. Only storage needs Docker for live runs. See [Walkthrough & limits](examples/example-app/README.md) and the [Playground architecture diagram](docs/playground.svg).
 
-### 2. Zero-dependency offline check (Python 3.12 only)
+### 2. Compare restart behavior
 
-Run the same 2-second check as [CI](.github/workflows/offline.yml) from the repository root (no network, Docker, database, or AI model needed):
+The default Playground uses memory. For a separate experiment, choose **Explore SQLite recovery** from the start screen. Follow the [four recovery steps](docs/sqlite-recovery.md#run-the-playground-check). The old receipt survives a host restart. The replacement worker gets no access until the owner approves a new assignment.
+
+### 3. Offline checks (Python 3.12 on macOS or Linux)
+
+From the repository root, run the default memory contract first, then the full [offline suite](.github/workflows/offline.yml). The suite uses temporary SQLite files through Python’s standard library. Neither command needs Cargo, a database server, Docker or model weights.
 
 ```sh
+PYTHONPATH=tests python3 -B -m unittest test_authorization.AuthorizationTests -v
 python3 -m unittest discover -s tests -v
 ```
 
 To read the core implementation, start with [the example approval](tests/approval.example.json), then [the tool](authorization.py) and [the acceptance tests](tests/test_authorization.py).
+
+The host uses Python by default. With the [optional Rust binding](rust/README.md#run-the-protected-tool-with-rust), the host can select `engine="rust"` to check both invocation and release of a metadata read. The Python host still owns assignments and provider access.
+
+Try the [broken SDK example](rust/README.md#try-the-broken-sdk) to see what a client receives when it keeps trusting a cancelled approval. The test-only control leaks a synthetic marker. The protected tool withholds it while a second worker continues reading.
 
 ---
 
@@ -145,7 +168,7 @@ All three launchers run **16 shared tests** against [the same approval](tests/ap
 - **The tool must control the access path.** If an agent can call the backend provider directly with broader credentials, it can bypass the tool. The synthetic provider accepts reads of either bucket; in a real deployment, the tool holds that standing privilege even after an assignment expires, so compromising the tool could expose both buckets.
 - **Identity assurance depends on the deployment.** A shared host identity cannot distinguish two workers on its own. The host owns the channel mapping, operator identity, permissions, and clock; a copied handle or claimed worker name cannot replace the assigned channel. The host provides no sandbox for hostile code.
 - **Cancellation governs future decisions.** An operation already admitted may finish, and revocation cannot recover data already returned. The post-read release check withholds a result if the assignment closed or the recipient changed.
-- **State lives in memory.** A verifier or authority outage fails closed and denies access. Restarting the authority invalidates all handles and loses retry history and audit events.
+- **A restart ends live authority.** Memory loses retry history and audit events. The opt-in [SQLite fixture](docs/sqlite-recovery.md) retains restricted history on one trusted host. Both modes deny old handles and fail closed on verifier or authority outages. A consistent rollback can go undetected.
 - **Audit records need both identities.** A provider may see only the tool's service account, so the application must connect each provider operation to the verified agent and assignment that authorized it.
 
 </details>

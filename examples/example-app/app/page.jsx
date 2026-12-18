@@ -3,15 +3,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, BookOpen, Cpu, CircleHelp, CodeXml, GitFork, History, Play, RotateCcw, X } from 'lucide-react'
 import Map, { Agent } from './map'
-import { examples, outcome, role } from '../runtime/examples.mjs'
+import { examples, outcome, role, presets, taskFor } from '../runtime/examples.mjs'
 import { useRun } from './use-run'
 
 function steps(example) {
   return {
-    idle: [example.question, example.task + ' You control who can read and when access ends.', ['start', 'Start investigation']],
+    idle: [example.question, example.task, ['start', 'Start investigation']],
     proposal: ['Approve two specialists?', example.task + ' Approval starts both workers with separate five-minute permissions.', ['approve', 'Approve both'], ['deny', 'Deny request']],
     ready: ['Let both agents read', 'Both workers are verified. Let each check its assigned data, or revoke A before it sees any data.', ['read', 'Run both checks'], ['revoke', 'Revoke A first']],
     raced: ['A’s read finished. Its result stayed private.', 'The owner revoked A after the lookup but before the tool returned data. Select each worker to compare release counts.', ['finish', 'Stop workers']],
+    partial: ['One finding is ready', 'The other specialist could not provide a verified answer. You can still publish the verified finding or stop both workers.', ['publishPeer', 'Publish verified finding'], ['finish', 'End run']],
     observed: ['Now revoke Agent A', 'Each agent received its data. Revoking A now can still prevent its finding from reaching you. It cannot erase what A already saw.', ['revoke', 'Revoke Agent A'], ['publish', 'Publish both']],
     revoked: ['Is A really locked out?', 'A is still running with a verified identity. Try the same read again and compare its access with B’s.', ['retry', 'Retry both checks']],
     compared: ['A lost access. B continued.', 'A’s retry made zero new reads. B could still deliver a finding. Give A a fresh assignment to reuse the same worker.', ['renew', 'Reapprove A'], ['finish', 'End run']],
@@ -20,7 +21,7 @@ function steps(example) {
     finished: ['Investigation complete', 'Inspect the event history or start a new run to try a different decision.', ['start', 'New investigation']],
     expired: ['The deadline passed', 'Permission expired. Any pending result for that assignment stays private. Stop the workers to end the run.', ['finish', 'Stop workers']],
     unavailable: ['Access could not be verified', 'The tool could not reach the verifier or authority. It refused the request. Check the event for the exact reason.', ['finish', 'Stop workers']],
-    inconclusive: ['No verified model answer', 'Live mode stopped without substituting a scripted answer. End this run to try Guided mode.', ['finish', 'End run']],
+    inconclusive: ['Review inconclusive', 'A required answer is missing. Any published finding still stands. End the run to retire the workers.', ['finish', 'End run']],
     failed: ['Investigation interrupted', 'The host could not verify the next step. Check the last confirmed event, then end this run.', ['finish', 'End run']],
   }
 }
@@ -39,7 +40,8 @@ const modelErrors = {
   missing_weights: 'The local Qwen file is missing. Follow the model setup in the example README.',
   invalid_weights: 'The model file did not match the pinned checksum.',
   model_unavailable: 'The host could not start llama-server. Check the local model setup.',
-  no_proposal: 'Qwen did not propose a review for alpha.',
+  no_proposal: 'Qwen did not propose the required checks.',
+  contradiction: 'The model’s answer conflicted with the authorized evidence. The host withheld it.',
   timeout: 'Inference timed out.',
   invalid_selection: 'Qwen did not select the expected tool and resource.',
   invalid_reply: 'Qwen returned an invalid or unsupported answer.',
@@ -71,8 +73,20 @@ function Inspect({ id, event, close, example }) {
   </dialog>
 }
 
+function workerLabel(worker, task) {
+  if (worker.finding !== undefined) return worker.finding ? task.yes : task.no
+  if (worker.permission !== 'Active' || !worker.assessment) return worker.permission
+  return worker.assessment === 'Verified' ? 'Answer verified' : worker.assessment
+}
+
 function eventLabel(event) {
   if (event.kind === 'denied' && event.reason === 'cancelled') return 'Tool denied read · access revoked'
+  if (event.mode === 'Qwen') {
+    if (event.kind === 'proposed') return 'Qwen proposed the review'
+    if (event.kind === 'assessed') return 'Host verified the model assessment'
+    if (event.kind === 'selected' && event.example !== 'storage') return 'Qwen selected the status tool'
+    if (event.reason === 'contradiction') return 'Host withheld conflicting assessment'
+  }
   const label = labels[event.kind]
   return event.example === 'storage' ? label : label.replace('Region', 'Status')
 }
@@ -98,14 +112,15 @@ export default function Home() {
   const phase = latest?.phase || 'idle'
   const [selection, setChoice] = useState()
   const choice = selection ?? latest?.example ?? 'storage'
-  const example = examples[latest?.example || choice]
+  const [preset, setPreset] = useState('standard')
+  const example = taskFor(latest?.example || choice, latest?.quantity ?? (preset === 'standard' ? 3 : 2))
   const [title, text, primary, secondary] = steps(example)[phase]
   const answer = outcome(latest)
   const upcoming = primary[0] === 'start'
   const live = upcoming ? provider.startsWith('Qwen') : latest?.mode === 'Qwen'
   const interruptedRead = phase === 'finished' && events.some(e =>
     e.kind === 'blockedRelease' && e.alias === 'a' && e.reason === 'cancelled')
-  const issue = events.find(e => e.kind === 'inconclusive')
+  const issues = events.filter(e => e.kind === 'inconclusive')
   const unresolved = phase === 'finished' && events.some(e => ['exitFailed', 'cleanupFailed'].includes(e.kind))
   const workers = Object.entries(latest?.workers || {})
   const log = events.filter(e => e.kind !== 'checkpoint')
@@ -124,7 +139,7 @@ export default function Home() {
         <h1>{example.title}</h1>
         {upcoming ? <div className="modes" role="group" aria-label="Next investigation">
           <button aria-pressed={!live} disabled={pending} onClick={() => setProvider('Synthetic')}><BookOpen size={16}/> Guided</button>
-          <button aria-pressed={live} disabled={pending} onClick={() => { setChoice('storage'); setProvider('Qwen') }}><Cpu size={16}/> Live Qwen</button>
+          <button aria-pressed={live} disabled={pending} onClick={() => setProvider('Qwen')}><Cpu size={16}/> Live Qwen</button>
         </div> : <span className="badge">{live ? <Cpu size={16}/> : <BookOpen size={16}/>} {live ? 'Live · Qwen' : 'Guided mode'}</span>}
       </div>
       <div className="workspace">
@@ -140,15 +155,22 @@ export default function Home() {
             <div aria-live="polite"><h2>{unresolved ? 'Shutdown unconfirmed' : title}</h2><p>{unresolved ? 'The host could not confirm a clean shutdown. Review the event history.' : answer && phase === 'delivered' ? 'Stop the workers to retire their identities.' : text}</p>
               {interruptedRead && <p>Review incomplete. The lookup ran, but A received no data because you revoked access before release.</p>}
               {answer && <p className="outcome">{answer}</p>}</div>
-            {phase === 'inconclusive' && <p role="status">{modelErrors[issue?.reason]}</p>}
+            {issues.map(issue => <p role="status" key={issue.seq}>
+              {issue.alias && <strong>{role(example, issue.alias)} · </strong>}{modelErrors[issue.reason]}
+            </p>)}
             {workers.map(([id, w]) => <button className="worker" onClick={() => choose(id)} key={id}>
               <Agent id={id}/><strong>{role(example, id)}</strong>
-              <span>{w.finding === undefined ? w.permission : w.finding ? example[id].yes : example[id].no} · {w.reads} {w.reads === 1 ? 'read' : 'reads'}</span>
+              <span>{workerLabel(w, example[id])} · {w.reads} {w.reads === 1 ? 'read' : 'reads'}</span>
             </button>)}
             {error && <p role="alert">{error}</p>}
-            {upcoming && !live && <label className="source">{latest ? 'Next example' : 'Example'}
-              <select disabled={pending} value={choice} onChange={e => { setChoice(e.target.value); setProvider('Synthetic') }}>
+            {upcoming && <label className="source">{latest ? 'Next example' : 'Example'}
+              <select disabled={pending} value={choice} onChange={e => { setChoice(e.target.value); setPreset('standard'); setProvider(live ? 'Qwen' : 'Synthetic') }}>
                 {Object.entries(examples).map(([id, item]) => <option key={id} value={id}>{item.title}</option>)}
+              </select>
+            </label>}
+            {upcoming && presets[choice] && <label className="source">Test data
+              <select disabled={pending} value={preset} onChange={e => setPreset(e.target.value)}>
+                {Object.entries(presets[choice]).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
               </select>
             </label>}
             {upcoming && choice === 'storage' && <label className="source">{live ? 'Test data' : 'Data source'}
@@ -162,13 +184,14 @@ export default function Home() {
                 </>}
               </select>
             </label>}
-            <div className="actions"><button className="primary" disabled={busy} onClick={() => act(primary[0], provider, choice)}>
+            <div className="actions"><button className="primary" disabled={busy} onClick={() => act(primary[0], provider, choice, preset)}>
               {phase === 'idle' ? <Play size={16} fill="currentColor"/> : phase === 'finished' ? <RotateCcw size={16}/> : <ArrowRight size={18}/>}
               {pending && !error ? 'Waiting for host…' : primary[1]}</button>
               {secondary && <button disabled={busy} onClick={() => act(secondary[0])}>{secondary[1]}</button>}
             </div>
-            {upcoming && !live && <p className="hint">{choice !== 'storage' && 'In memory only. '}Real workers follow a fixed script. No model or API key needed.</p>}
-            {upcoming && live && <p className="hint">Storage review only. Requires local Qwen, llama-server and PostgreSQL in Docker. The model proposes the review, selects the tool and assesses the result. You control approval.</p>}
+            {upcoming && !live && <p className="hint">Real workers follow a fixed script. No model or API key needed.</p>}
+            {upcoming && <a className="race" style={{ display: "inline-block" }} href="/recovery">Explore SQLite recovery →</a>}
+            {upcoming && live && <p className="hint">Requires local Qwen and llama-server. {choice !== 'storage' ? 'Uses in-memory data. The host checks each answer against the evidence.' : 'Storage also requires PostgreSQL in Docker.'} You control approval.</p>}
             {phase === 'ready' && <button className="race" disabled={busy} onClick={() => act('race')}>Try revoking A during the lookup</button>}
           </section>
           <Timeline events={log}/>

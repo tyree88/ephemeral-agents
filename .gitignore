@@ -21,6 +21,8 @@ secrets/
 traces/
 *.log
 .scratch/
+/rust/target/
+/rust/python/target/
 # Local provider credentials and test artifacts
 *.pfx
 *.tfvars
