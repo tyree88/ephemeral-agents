@@ -59,13 +59,14 @@ The diagram shows the Playground recovery path. Failed checks withhold the prote
 
 ### Principle coverage on one host
 
-These are scoped observations for the [draft principles](https://github.com/tyree88/ephemeral-agents/pull/105). The titles identify the intended behavior if the draft numbers change.
+These local observations use the [principles proposal](https://github.com/tyree88/ephemeral-agents/pull/105) and later draft titles. The proposal remains under review. P27, P28 and P32 refer to extensions beyond the original 26 principles.
 
 | Principle | Evidence and remaining limit |
 | --- | --- |
 | P03 execution identity, P06 fresh decisions and P20 trusted time | [Shared tests](tests/test_authorization.py) check invocation, recipient and exact expiry. The host authenticates the replacement. Old deadlines never authorize a new generation. |
 | P17 portability | [T1–T9](SPEC.md#persistent-authorization-and-recovery) run with two local stores on Python. Rust decision tests do not establish equivalent storage or enforcement. |
 | P22 revocation precedence and P32 finality | [Failure and restart tests](tests/test_sqlite_authorization.py) show that uncertain withdrawal blocks the running host. No independent revocation store, suspension or automatic resumption is implemented. |
+| P27 history verification | [Local replay](docs/sqlite-recovery.md#reconcile-a-dispute) detects conflicting records. Coordinated rollback and independent checkpoints remain outside the experiment. |
 | P25 reference lifecycle and P28 separation of history, authority and disclosure | [Playground recovery](examples/example-app/runtime/recovery.mjs) exposes a receipt to the local owner. A replacement worker sees only a generic refusal on retry. General policy-controlled history disclosure remains proposed. |
 
 ## Local implementation choices
