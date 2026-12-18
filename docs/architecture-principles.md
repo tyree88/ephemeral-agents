@@ -12,6 +12,14 @@ Use these principles when designing a change or reviewing a claim. The [architec
 
 An agent may identify work and propose a plan. The owner decides whether to commission it. A proposal carries no credentials or permission to read. In the [Playground investigation](../examples/example-app/runtime/run.mjs), denying the proposal starts zero workers. The [single-worker lab](../examples/example-app/guided.mjs) also demonstrates that starting a worker grants zero reads.
 
+### P01a · Agency belongs to the agent. Authority originates with the organization. — Partial
+
+An organization commissions an agent to pursue an objective within explicitly governed boundaries. The agent independently determines how to pursue that objective, may request changes to its authority and may relinquish authority it no longer needs. The organization retains control over the scope, duration, delegation, disclosure and consequences of that authority throughout its lifecycle.
+
+**Implemented:** P01 and P23 separate proposals from owner approval. The [authority](../authorization.py) requires the owner to close an assignment.
+
+**Proposed:** An agent may request access under preapproved organizational policy and surrender its own assignment early. The trusted host enforces both decisions. Under P06, surrender before the release decision must withhold a pending result while an independent assignment remains usable.
+
 ### P02 · Execution is separate from reasoning — Partial
 
 Use a model for discovery or selection when judgment helps. Use deterministic code for explicit rules. The [Guided worker](../examples/example-app/runtime/agent.mjs) checks stock and pickup thresholds in code. Having a live orchestrator commission deterministic order specialists and explain their verified findings remains proposed.
@@ -279,6 +287,82 @@ Derived findings inherit applicable restrictions from every source. An agent may
 Start with explicitly approved transformations. Bind the decision to the source evidence, exact output, permitted recipients and purpose. Preserve provenance and the original evidence restrictions. Before release, recheck current policy, communication authority and what recipients could infer from prior and pending disclosures under P14 and P33–P35. Withhold the output if any required check cannot be completed.
 
 Test a specialist proposing an availability answer from a confidential stock count. Permit only the approved Boolean for the authorized order and recipient. Reject a self-declared public label, an added count or reuse for another purpose. Withdraw permission after verification and confirm that the correct answer is withheld.
+
+## Capability discovery and least privilege
+
+### P28a · Capability discovery is independently governed — Proposed
+
+The organization controls which capabilities an agent may discover, request, exercise and delegate. Evaluate each permission independently for the verified execution and its active commission. Discovery grants no access to the underlying resource. Under P14, descriptions, recommendations and denials must also respect discovery policy.
+
+Policy may use independently verified evidence under P10 and P11 to make a capability discoverable. Test that a verified discrepancy at one warehouse reveals only the permitted options for that warehouse. An unsupported claim must reveal nothing new. Discovery alone must cause zero protected inventory reads.
+
+### P29 · Agents actively minimize their own authority — Proposed
+
+The agent should use the least authority sufficient to achieve a correct, verified outcome. Reuse permitted evidence when sufficient, request only the scope and duration needed, reassess after each finding and relinquish unnecessary assignments under P01a. Surrender never restores spent budgets or erases prior disclosures.
+
+For each operation and context, organizational policy may **recommend** a narrower operation or **require** it. A recommendation leaves an otherwise permitted choice to the agent. A requirement blocks broader access unless a policy-defined exception is independently established. The agent may explain the unresolved question, cite evidence and request a bounded next step. The authority checks the commission, the limits of narrower options, evidence validity and current policy. Route exceptions to the owner only where policy permits review. An explanation alone grants no authority.
+
+Test the same request under both modes. If a summary answers the commissioned question, enforcement must prevent a detailed read. If verified evidence establishes a permitted exception, grant only the relevant records and fields for a bounded period. Reject stale or unrelated evidence. Recheck at invocation and release under P06.
+
+### P30a · Broader authority requires proportionate justification — Proposed
+
+An agent may request additional authority when existing evidence and available capabilities are insufficient to accomplish its commissioned objective. Organizational policy determines the justification, evidence and approval required. The authority independently evaluates the request, may offer a narrower alternative and may require continued justification for retaining access. An agent's explanation alone grants no authority.
+
+The organization may keep decision criteria confidential. Ask the agent to identify the unresolved question and cite permitted evidence without requiring it to know a hidden rule. Under P14, P28 and P28a, decide separately what the requester may learn. Restrict detailed reasons to authorized reviewers. Offer only alternatives whose existence and relevance may be disclosed. Accepting an offer requires a fresh authorization decision under current policy.
+
+Test two denied requests that differ only in a protected fact. Where policy conceals that difference, compare the visible reasons, alternatives, timing and review status across repeated requests. If a different decision would itself reveal the protected fact, keep that decision inside an authorized review process and expose only a permitted outcome. Test that an offer accepted after withdrawal cannot restore access.
+
+## Agent collaboration
+
+### P31a · Agents collaborate through independently governed communication — Proposed
+
+Agents may initiate and sustain conversations, exchange permitted context, request work, seek clarification, challenge findings and negotiate alternatives in pursuit of commissioned objectives. Organizational policy independently governs discovery, communication, disclosure, delegation and commitments. Communication alone confers no operational authority.
+
+Under preapproved policy, agents may establish a temporary working relationship for a specific purpose. Check both participants' permissions before sharing context. Each may decline or end the relationship. Recheck the permitted audience and purpose before releasing each protected message, including queued replies.
+
+Test closing a conversation while a reply awaits release. Withhold the reply and reject attempts to reopen the relationship by replaying an invitation. An unrelated conversation between the same participants must remain usable.
+
+### P32a · Collaboration is a means of minimizing authority — Proposed
+
+An agent should consider whether an authorized specialist can satisfy its objective through a bounded determination before acquiring additional direct access. Each participant remains independently responsible for authorization, evidence and disclosure. Collaboration must preserve organizational restrictions across the entire interaction.
+
+Under P23 and P29, assess the authority exercised and information disclosed across all participants. A specialist must independently establish that it may act for this purpose and share the proposed finding with this recipient. Apply P14 to the combined information revealed by repeated questions and counteroffers.
+
+Test whether Sales can obtain an approved payment option without access to credit records. Verify that Finance withholds restricted details even when Sales asks through another agent, and that discussing an option cannot commit the organization to it.
+
+### P33a · Working relationships are temporary, purpose-bound and independently governed — Proposed
+
+Agents may autonomously discover, establish, negotiate and conclude working relationships under preapproved organizational policy. Each relationship has an explicit purpose, verified participants, permitted interactions and a bounded lifetime. Participants retain independent agency and authority. Relationship establishment grants only the communication and collaboration permissions explicitly approved. Continued collaboration, operational access, disclosure and delegation remain independently governed.
+
+Work may continue across executions. Suspend the affected participation until the authority can exclude the previous execution from further decisions, verify the replacement under P03 and approve its participation under current policy. Preserve the original relationship deadline and budget history. Independently authorize disclosure of the minimum context needed to resume. A replacement inherits no assignments, credentials or rights to prior messages. Require fresh approval for any operational access.
+
+Test a handoff while a reply awaits release. Reconnect the previous worker and verify that it cannot act through the relationship. Neither worker may use the old assignment. Withhold the queued reply unless a new disclosure decision permits delivery to the replacement. Confirm that the replacement can continue from an authorized summary without repeating completed work or reopening an expired relationship.
+
+### P34a · Organizational responsibilities may outlive individual executions — Proposed
+
+An organizational agent may maintain continuing responsibilities, governed knowledge and outstanding obligations across multiple execution instances. Replacement executions must independently establish their identity, eligibility to resume work and permission to receive recovery context. Continuity of responsibility never implies continuity of operational authority.
+
+Policy may keep a worker running continuously or start a fresh worker when an event requires attention. The persistent identity identifies who is responsible even when no worker is running. An event may prompt the host to evaluate pending work. Neither the event nor the organizational identity authorizes an execution to read a message, use a tool or make a commitment. Apply P03, P06 and P33a in both modes.
+
+Test a specialist reply that arrives after the requesting worker exits. Deliver the event twice. Verify that a freshly bound worker can resume the obligation once, obtain only permitted context and use none of the previous worker’s assignments. Repeat with the relationship revoked before release. Withhold the reply and preserve the unresolved obligation for authorized review.
+
+## Activation and execution lifecycle
+
+### P35a · Activation is independently governed — Proposed
+
+An event may establish a reason to evaluate work or initiate an execution. Activation does not establish authority to access protected information, resume a commission, exercise a capability or make a commitment. Each protected decision remains subject to independent authorization under current policy.
+
+Simultaneous workers of the same organizational agent share no authority or context by default. Apply P28a, P31a, P32a and P33a to discovering one another, exchanging messages and requesting work. Even the existence of another execution or commission may be confidential under P14.
+
+Test two workers with the same organizational identity and different commissions. Neither may list the other's work or use its handle. Permit a specific question and verify that only the authorized finding crosses between them. Revoke the relationship before release and withhold the pending reply.
+
+### P36a · Agents actively minimize unnecessary execution — Proposed
+
+An agent should preserve outstanding obligations, register permitted future dependencies and relinquish unnecessary execution resources when no immediate work remains. Organizational policy governs activation, scheduling, concurrency, execution duration and resource consumption. Retiring an execution must not abandon organizational responsibilities.
+
+Before planned retirement, the host must confirm that outstanding work and its resumption conditions are durably recorded or accepted by another authorized participant. If confirmation fails, keep the obligation unresolved and invoke the approved recovery process. Waiting never extends an assignment or relationship deadline.
+
+Test a reply arriving between registration and worker exit. Verify that the obligation survives retirement and that duplicate delivery produces no duplicate commitment. Repeat with registration unavailable. The host must not report a successful handoff or silently discard the obligation.
 
 ## Applying the principles
 
