@@ -10,6 +10,11 @@ import _ephemeral_authorization
 from authorization import Authority, MetadataTool
 from scenario import LocalWorker, Scenario
 from test_authorization import AuthorizationCases, EXAMPLE
+from test_broken_sdk import BrokenSDKCases
+
+
+class RustBrokenSDKTests(BrokenSDKCases, unittest.TestCase):
+    engine = "rust"
 
 
 class RustAuthorizationTests(AuthorizationCases, unittest.TestCase):

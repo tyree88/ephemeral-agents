@@ -37,11 +37,11 @@ def run_worker(control, channel):
 class LocalWorker:
     """One private channel per spawned process, bound by the trusted parent."""
 
-    def __init__(self):
+    def __init__(self, *, target=run_worker):
         ctx = multiprocessing.get_context("spawn")
         self.control, commands = ctx.Pipe()
         self.channel, worker = ctx.Pipe()
-        self.process = ctx.Process(target=run_worker, args=(commands, worker))
+        self.process = ctx.Process(target=target, args=(commands, worker))
         self.process.start()
         self.instance_id = self.process.pid
         commands.close()

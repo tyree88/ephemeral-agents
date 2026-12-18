@@ -88,6 +88,8 @@ To read the core implementation, start with [the example approval](tests/approva
 
 The host uses Python by default. With the [optional Rust binding](rust/README.md#run-the-protected-tool-with-rust), the host can select `engine="rust"` to check both invocation and release of a metadata read. The Python host still owns assignments and provider access.
 
+Try the [broken SDK example](rust/README.md#try-the-broken-sdk) to see what a client receives when it keeps trusting a cancelled approval. The test-only control leaks a synthetic marker. The protected tool withholds it while a second worker continues reading.
+
 ---
 
 ## What cancellation changes

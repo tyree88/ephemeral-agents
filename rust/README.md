@@ -56,4 +56,26 @@ The Rust tests separately check invalid host inputs that fall outside the refere
 
 Serialize lookup, evaluation, transition and decision recording with cancellation. Release the lock for provider I/O. Verify identity again and load current state for release. A read admitted at 15 seconds and cancelled at 20 must see `Cancelled` at 25. Reusing the original active facts at 25 would still yield `Allow`. The [native test](src/tests.rs) demonstrates both outcomes.
 
-The [shared Python suite](../tests/test_authorization.py) covers approval retries, audit redaction, channel binding, cancellation, late release and outages (PFL-008 through PFL-013). Separate CI jobs check decision parity and the optional binding. Python still enforces access to the provider. Testing a broken SDK in isolation and measuring performance remain future work.
+The [shared Python suite](../tests/test_authorization.py) covers approval retries, audit redaction, channel binding, cancellation, late release and outages (PFL-008 through PFL-013). Separate CI jobs check decision parity and the optional binding. Python still enforces access to the provider.
+
+## Try the broken SDK
+
+In [M3](https://github.com/tyree88/ephemeral-agents/milestone/10), a [test client](../tests/test_broken_sdk.py) runs in a separate process. It caches its original request, keeps claiming approval and accepts every reply. The host pauses a read after the provider has generated a fresh marker for the permitted field. The owner cancels the assignment, then the host resumes the read. The client sends the exact reply bytes back to the test.
+
+Run the Python version from the repository root. For the second command, [install the optional binding](#run-the-protected-tool-with-rust) first.
+
+```sh
+python3 -B -m unittest discover -s tests -p test_broken_sdk.py -v
+.venv/bin/python -B -m unittest discover -s tests -p rust_binding_suite.py -k BrokenSDK -v
+```
+
+| Host behavior during cancellation | Provider reads for the request | What the client receives |
+| --- | ---: | --- |
+| Test-only control trusts the cached approval at release | 1 | The fresh marker |
+| Protected tool checks live authority at release | 1 | Only `Access denied` |
+
+The tests inspect the bytes before checking the restricted audit reason. An independently approved peer still reads successfully. A copied handle, changed resource, attempted override or cancelled retry adds zero reads. Losing identity or authority after admission withholds the result. The Rust test also observes the compiled function receiving active and cancelled state in sequence.
+
+The synthetic provider uses a temporary file on macOS or Linux. The host opens it after the clients start, removes its directory entry and retains the open descriptors. The client tries the original pathname and a readable decoy. This checks the fixture's file access boundary. Production deployments still need independent controls over credentials, other routes and host privileges. These tests use in-memory authority. M7 verifies SQLite separately.
+
+To challenge the tests in a disposable copy, remove `check("release")` from [MetadataTool.invoke](../authorization.py) and rerun the two commands. The protected client test must fail on disclosed bytes. In a fresh copy, remove `self.path.unlink()` from the test fixture. The direct access test must detect the exposed file. Neither control is available through the application API.
