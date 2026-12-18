@@ -255,7 +255,7 @@ for (const [index, variant] of ['hold', 'contradiction', 'missing_weights', 'liv
     await page.getByRole('combobox', { name: 'Example' }).selectOption('release')
     await click(page, 'Live Qwen')
     await expect(page.locator('h1')).toHaveText('Release readiness')
-    if (variant === 'live') await page.getByLabel('Test data').selectOption('QwenFresh')
+    if (variant === 'live') await page.getByLabel('Test data').selectOption('fresh')
     await click(page, 'Start investigation')
     if (variant === 'missing_weights') {
       await expect(page.getByRole('status').filter({ hasText: 'local Qwen file is missing' })).toBeVisible()
@@ -337,3 +337,42 @@ test('live order verifies the two independent specialists', async ({ page }) => 
     expect(events.filter(e => e.kind === kind).map(e => e.alias)).toEqual(['a', 'b'])
   }
 })
+
+for (const live of [false, true]) {
+  for (const [example, preset, expected] of [
+    ['release', 'fresh', 'Both release checks passed'],
+    ['release', 'late', 'over 24 hours'],
+    ['release', 'failed', 'build failed'],
+    ['order', 'standard', 'Fewer than 3 units'],
+    ['order', 'two', 'This order can ship'],
+    ['order', 'closed', 'No pickup slots'],
+  ]) {
+    test((live ? 'Qwen' : 'Guided') + ' preset ' + preset, async ({ page }) => {
+      test.skip(live && !process.env.PLAY_LIVE, 'Needs local Qwen')
+      test.setTimeout(90000)
+      await page.goto('/')
+      await page.getByRole('combobox', { name: 'Example' }).selectOption(example)
+      if (live) await click(page, 'Live Qwen')
+      await page.getByLabel('Test data').selectOption(preset)
+      await click(page, 'Start investigation')
+      await expect(page.getByRole('button', { name: 'Approve both' })).toBeEnabled({ timeout: 30000 })
+      await page.reload()
+      await expect(page.locator('.guide')).toContainText(example === 'release' ? '24 hours' :
+        (preset === 'standard' ? '3 units' : '2 units'))
+      await click(page, 'Approve both')
+      await click(page, 'Run both checks')
+      await expect(page.locator('.statbar')).toContainText('Reads 2', { timeout: 30000 })
+      await expect(page.getByRole('button', { name: /^Publish|^End run/ }).first()).toBeEnabled()
+      if (live && await page.getByRole('status').filter({ hasText: 'conflicted' }).count()) {
+        console.log(preset, 'inconclusive — contradiction withheld')
+        await expect(page.locator('.outcome')).toHaveCount(0)
+        if (await page.getByRole('button', { name: 'Publish verified finding' }).count()) await click(page, 'Publish verified finding')
+        await click(page, 'End run')
+      } else {
+        await click(page, 'Publish both')
+        await expect(page.locator('.outcome')).toContainText(expected)
+        await click(page, 'Stop workers')
+      }
+    })
+  }
+}

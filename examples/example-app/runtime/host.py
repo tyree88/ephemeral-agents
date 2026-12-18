@@ -38,22 +38,24 @@ class LabAuthority(Authority):
         return super().authorize(*args, **kwargs)
 
 
-# Each guided fixture fixes both the assignment scope and the independent answer check.
-FIXTURES = {
-    "release": {"a": ("build", "passed", lambda status: release.expected("build", status)),
-                "b": ("backup", 32, lambda hours: release.expected("backup", hours))},
-    "order": {"a": ("stock", 2, lambda units: release.expected("stock", units)),
-              "b": ("pickup", 1, lambda slots: release.expected("pickup", slots))},
-}
+INVENTORIES = {"release": ["build", "backup"], "order": ["stock", "pickup"]}
 
 
 class Host:
-    def __init__(self, listener, cleanup, postgres=False, example="storage", fresh=False):
+    def __init__(self, listener, cleanup, postgres=False, example="storage", preset="standard"):
         if example != "storage" and postgres:
             raise ValueError("Synthetic example only")
-        self.tasks = {} if example == "storage" else FIXTURES[example]
-        if fresh and example == "release":
-            self.tasks = dict(self.tasks, b=("backup", 24, self.tasks["b"][2]))
+        if example not in INVENTORIES and (example != "storage" or preset != "standard"):
+            raise ValueError("Invalid scenario")
+        self.tasks = {}
+        self.quantity = 3
+        if example == "release":
+            build, age = {"standard": ("passed", 32), "fresh": ("passed", 24),
+                          "late": ("passed", 25), "failed": ("failed", 24)}[preset]
+            self.tasks = {"a": ("build", build), "b": ("backup", age)}
+        elif example == "order":
+            self.quantity, slots = {"standard": (3, 1), "two": (2, 1), "closed": (2, 0)}[preset]
+            self.tasks = {"a": ("stock", 2), "b": ("pickup", slots)}
         self.field = "status" if self.tasks else "region"
         self.listener = listener
         self.cleanup = cleanup
@@ -129,9 +131,9 @@ class Host:
         channel = self.channels[alias]
         self.evidence.pop((alias, key), None)
         request = self.receive(channel)
+        resource = self.tasks[alias][0] if self.tasks else "alpha"
         if self.port:
             session = live.Session(self.port)
-            resource = self.tasks[alias][0] if self.tasks else "alpha"
             if request != {"select": resource}:
                 raise ValueError
             try:
@@ -167,11 +169,11 @@ class Host:
             channel.sendall(json.dumps(result).encode() + b"\n")
             if self.field in result:
                 effects["released"] = True
-                expected = self.tasks[alias][2](result["status"]) if self.tasks else result["region"] == "east"
+                expected = release.expected(resource, result["status"], self.quantity) if self.tasks else result["region"] == "east"
                 if self.port:
                     if self.tasks:
                         value = result["status"]
-                        failure = live.assess_release(session, channel, self.receive, resource, value, expected)
+                        failure = live.assess_release(session, channel, self.receive, resource, value, expected, self.quantity)
                     else:
                         failure = live.assess(session, channel, self.receive, result["region"])
                     if failure:
@@ -223,10 +225,10 @@ def main(path):
         listener.settimeout(5)
         port = None
         if "--live" in sys.argv:
-            if sys.argv[2] in ("release", "order"):
+            if sys.argv[2] in INVENTORIES:
                 port, error = live.start_model(cleanup)
                 if not error:
-                    inventory = [task[0] for task in FIXTURES[sys.argv[2]].values()]
+                    inventory = INVENTORIES[sys.argv[2]]
                     try:
                         if not release.propose(live.Session(port), inventory):
                             error = "no_proposal"
@@ -237,7 +239,8 @@ def main(path):
             if error:
                 print(json.dumps({"inference": error}), flush=True)
                 return
-        host = Host(listener, cleanup, "--postgres" in sys.argv, sys.argv[2], "--fresh" in sys.argv)
+        preset = sys.argv[sys.argv.index("--preset") + 1] if "--preset" in sys.argv else "standard"
+        host = Host(listener, cleanup, "--postgres" in sys.argv, sys.argv[2], preset)
         host.port = port
         if "--north" in sys.argv:
             host.storage.lab.admin("UPDATE records SET region='north' WHERE resource='alpha'")

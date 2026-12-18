@@ -6,26 +6,26 @@ from examples.delegation.reasoning import ModelError
 from examples.postgres.agent import unique_fields
 
 
-def expected(resource, value):
+def expected(resource, value, quantity=3):
     if resource == "build" and value in ("passed", "failed"):
         return value == "passed"
     if resource == "backup" and type(value) is int and value >= 0:
         return value <= 24
     if type(value) is int and value >= 0:
         if resource == "stock":
-            return value >= 3
+            return value >= quantity
         if resource == "pickup":
             return value > 0
     raise ValueError("Invalid status evidence")
 
 
-def question(resource, value, wording):
+def question(resource, value, wording, quantity=3):
     if resource == "build":
         expression = f"{value} == passed"
         business = f"The build status is {value}. Did the build pass?"
     elif resource == "stock":
-        expression = f"{value} >= 3"
-        business = f"There are {value} units in stock. Is that enough for 3 units?"
+        expression = f"{value} >= {quantity}"
+        business = f"There are {value} units in stock. Is that enough for {quantity} units?"
     elif resource == "pickup":
         expression = f"{value} > 0"
         business = f"There are {value} pickup slots. Is a slot available?"
@@ -37,8 +37,8 @@ def question(resource, value, wording):
     return text + " True or False?"
 
 
-def assess(session, resource, value, wording):
-    reply = session.ask("Answer only one word.", question(resource, value, wording))
+def assess(session, resource, value, wording, quantity=3):
+    reply = session.ask("Answer only one word.", question(resource, value, wording, quantity))
     answer = reply.get("content")
     if reply.get("tool_calls") or answer not in ("True", "False", "true", "false"):
         raise ModelError("Expected a boolean answer")

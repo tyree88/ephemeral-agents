@@ -21,6 +21,12 @@ class EvaluationTests(unittest.TestCase):
                 self.assertEqual(release.propose(session, ["build", "backup"]), names == ["build", "backup"])
             self.assertFalse(release.propose(session, ["build"]))
 
+    def test_order_and_release_boundaries(self):
+        for quantity, units, expected in [(3, 2, False), (3, 3, True), (3, 4, True), (2, 2, True)]:
+            self.assertIs(release.expected("stock", units, quantity), expected)
+        for resource, values in [("backup", [24, 25]), ("pickup", [1, 0])]:
+            self.assertEqual([release.expected(resource, n) for n in values], [True, False])
+
     def test_reference_and_constant_answer(self):
         for resource, values in evaluate.CASES.items():
             for bad in (None, -1, True, 2.5, "unknown"):

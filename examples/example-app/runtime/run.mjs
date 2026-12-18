@@ -1,4 +1,4 @@
-import { examples } from './examples.mjs'
+import { examples, presets } from './examples.mjs'
 import { discover } from './agent.mjs'
 import { openHost } from './bridge.mjs'
 
@@ -32,7 +32,7 @@ export class Investigation {
   emit(kind, alias, details = {}) {
     // Each snapshot is assembled from public fields. Never spread a host response here.
     const event = structuredClone({
-      run: this.id, example: this.example, seq: this.events.length + 1, at: Date.now(), kind, alias,
+      run: this.id, example: this.example, quantity: this.quantity, seq: this.events.length + 1, at: Date.now(), kind, alias,
       phase: this.phase, proposed: this.proposed, workers: this.workers, provider: this.provider, mode: this.mode,
       request: details.request, reason: details.reason,
     })
@@ -47,7 +47,10 @@ export class Investigation {
 
   openLive(options) { return openHost(options) }
 
-  async prepare(provider = 'Synthetic', live = false, north = false, example = 'storage', fresh = false) {
+  async prepare(provider = 'Synthetic', live = false, north = false, example = 'storage', preset = 'standard') {
+    if (preset !== 'standard' && !Object.hasOwn(presets[example] ?? {}, preset)) throw new Error('Invalid preset')
+    this.preset = preset
+    this.quantity = example === 'order' ? (preset === 'standard' ? 3 : 2) : undefined
     this.example = example
     this.tasks = examples[example]
     this.provider = provider
@@ -57,7 +60,7 @@ export class Investigation {
       const postgres = example === 'storage'
       this.provider = postgres ? 'PostgreSQL' : 'Synthetic'
       try {
-        this.host = await this.openLive({ example, postgres, live: true, north, fresh })
+        this.host = await this.openLive({ example, postgres, live: true, north, preset, quantity: this.quantity })
       } catch (error) {
         this.phase = error.inference ? 'inconclusive' : 'failed'
         this.emit(error.inference ? 'inconclusive' : 'failure', undefined, { reason: error.inference })
@@ -242,7 +245,7 @@ export class Investigation {
           break
         case 'approve':
           this.emit('approved')
-          this.host ??= await openHost({ example: this.example, postgres: this.provider === 'PostgreSQL' })
+          this.host ??= await openHost({ example: this.example, preset: this.preset, quantity: this.quantity, postgres: this.provider === 'PostgreSQL' })
           this.claims = new Map()
           for (const alias of ['a', 'b']) await this.launch(alias)
           this.phase = 'ready'

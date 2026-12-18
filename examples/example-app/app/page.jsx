@@ -3,12 +3,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, BookOpen, Cpu, CircleHelp, CodeXml, GitFork, History, Play, RotateCcw, X } from 'lucide-react'
 import Map, { Agent } from './map'
-import { examples, outcome, role } from '../runtime/examples.mjs'
+import { examples, outcome, role, presets, taskFor } from '../runtime/examples.mjs'
 import { useRun } from './use-run'
 
 function steps(example) {
   return {
-    idle: [example.question, example.task + ' You control who can read and when access ends.', ['start', 'Start investigation']],
+    idle: [example.question, example.task, ['start', 'Start investigation']],
     proposal: ['Approve two specialists?', example.task + ' Approval starts both workers with separate five-minute permissions.', ['approve', 'Approve both'], ['deny', 'Deny request']],
     ready: ['Let both agents read', 'Both workers are verified. Let each check its assigned data, or revoke A before it sees any data.', ['read', 'Run both checks'], ['revoke', 'Revoke A first']],
     raced: ['A’s read finished. Its result stayed private.', 'The owner revoked A after the lookup but before the tool returned data. Select each worker to compare release counts.', ['finish', 'Stop workers']],
@@ -112,7 +112,8 @@ export default function Home() {
   const phase = latest?.phase || 'idle'
   const [selection, setChoice] = useState()
   const choice = selection ?? latest?.example ?? 'storage'
-  const example = examples[latest?.example || choice]
+  const [preset, setPreset] = useState('standard')
+  const example = taskFor(latest?.example || choice, latest?.quantity ?? (preset === 'standard' ? 3 : 2))
   const [title, text, primary, secondary] = steps(example)[phase]
   const answer = outcome(latest)
   const upcoming = primary[0] === 'start'
@@ -163,14 +164,13 @@ export default function Home() {
             </button>)}
             {error && <p role="alert">{error}</p>}
             {upcoming && <label className="source">{latest ? 'Next example' : 'Example'}
-              <select disabled={pending} value={choice} onChange={e => { setChoice(e.target.value); setProvider(live ? 'Qwen' : 'Synthetic') }}>
+              <select disabled={pending} value={choice} onChange={e => { setChoice(e.target.value); setPreset('standard'); setProvider(live ? 'Qwen' : 'Synthetic') }}>
                 {Object.entries(examples).map(([id, item]) => <option key={id} value={id}>{item.title}</option>)}
               </select>
             </label>}
-            {upcoming && live && choice === 'release' && <label className="source">Test data
-              <select disabled={pending} value={provider} onChange={e => setProvider(e.target.value)}>
-                <option value="Qwen">32-hour backup</option>
-                <option value="QwenFresh">24-hour backup</option>
+            {upcoming && presets[choice] && <label className="source">Test data
+              <select disabled={pending} value={preset} onChange={e => setPreset(e.target.value)}>
+                {Object.entries(presets[choice]).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
               </select>
             </label>}
             {upcoming && choice === 'storage' && <label className="source">{live ? 'Test data' : 'Data source'}
@@ -184,7 +184,7 @@ export default function Home() {
                 </>}
               </select>
             </label>}
-            <div className="actions"><button className="primary" disabled={busy} onClick={() => act(primary[0], provider, choice)}>
+            <div className="actions"><button className="primary" disabled={busy} onClick={() => act(primary[0], provider, choice, preset)}>
               {phase === 'idle' ? <Play size={16} fill="currentColor"/> : phase === 'finished' ? <RotateCcw size={16}/> : <ArrowRight size={18}/>}
               {pending && !error ? 'Waiting for host…' : primary[1]}</button>
               {secondary && <button disabled={busy} onClick={() => act(secondary[0])}>{secondary[1]}</button>}

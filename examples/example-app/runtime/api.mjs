@@ -1,4 +1,5 @@
 import { createUIMessageStream, pipeUIMessageStreamToResponse } from 'ai'
+import { presets } from './examples.mjs'
 import { Investigation } from './run.mjs'
 
 function stream(run, response) {
@@ -71,19 +72,22 @@ export function playground(origin, createRun = () => new Investigation()) {
       const example = input.example === undefined ? 'storage' : input.example
       const providers = {
         storage: ['Synthetic', 'PostgreSQL', 'Qwen', 'QwenChanged'],
-        release: ['Synthetic', 'Qwen', 'QwenFresh'],
+        release: ['Synthetic', 'Qwen'],
         order: ['Synthetic', 'Qwen'],
       }
       const provider = input.provider === undefined ? 'Synthetic' : input.provider
       if (typeof example !== 'string' || !Object.hasOwn(providers, example) ||
           !providers[example].includes(provider)) return reply(400)
+      const preset = input.preset === undefined ? 'standard' : input.preset
+      if (typeof preset !== 'string' || (preset !== 'standard' && !Object.hasOwn(presets[example] ?? {}, preset))) return reply(400)
       const fresh = createRun()
       sessions.set(sid, fresh)
       await fresh.begin(provider === 'PostgreSQL' ? 'PostgreSQL' : 'Synthetic',
-        provider.startsWith('Qwen'), provider === 'QwenChanged', example, provider === 'QwenFresh')
+        provider.startsWith('Qwen'), provider === 'QwenChanged', example, preset)
       return reply(200, { run: fresh.id })
     }
     if (req.url !== '/play/action' || !run) return reply(403)
+    if (!input || typeof input !== 'object' || 'preset' in input || 'example' in input || 'provider' in input) return reply(400)
     const accepted = await run.act(input.action, input.seq)
     return reply(accepted ? 200 : 409)
   }

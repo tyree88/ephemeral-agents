@@ -120,6 +120,11 @@ dd { margin:0; font-weight:600; text-align:right }
 .mapNode:is([data-state=Active],[data-state=Completed]) small { color:var(--green); font-weight:700 }
 .mapNode[data-state=Exited] { background:#edf1f1; box-shadow:none }
 @media(max-width:560px) {
+  .heading { margin:10px 0 }
+  .guide { padding:12px 15px }
+  .guide .actions { margin-top:8px }
+  .guide .source + .source { margin-top:6px }
+  .guide .source select { padding:6px }
   .modes { margin-left:0; padding:2px }
   .modes button { font-size:13px; padding:6px 11px }
 }

@@ -10,13 +10,13 @@ import { startWorker } from './supervisor.mjs'
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 const hostScript = fileURLToPath(new URL('./host.py', import.meta.url))
 
-export async function openHost({ example = 'storage', fresh = false, postgres = false, live = false, north = false } = {}) {
+export async function openHost({ example = 'storage', preset = 'standard', quantity = 3, postgres = false, live = false, north = false } = {}) {
   const candidate = process.env.EA_SOCKET_DIR || tmpdir()
   const baseDir = join(candidate, 'play-XXXXXX', 'tool').length < 96 ? candidate : '/tmp'
   const dir = await mkdtemp(join(baseDir, 'play-'))
   const socketPath = join(dir, 'tool')
   const args = ['-u', hostScript, socketPath, example]
-  if (fresh) args.push('--fresh')
+  args.push('--preset', preset)
   if (postgres) args.push('--postgres')
   if (live) args.push('--live')
   if (north) args.push('--north')
@@ -75,7 +75,7 @@ export async function openHost({ example = 'storage', fresh = false, postgres = 
     async read(alias, key, resource, checkpoint) {
       const worker = workers.get(alias)
       const [answer, observation] = await Promise.allSettled([
-        worker.turn(live ? { resource, live: true } : { resource }), command('read', { alias, key, checkpoint }),
+        worker.turn({ resource, live, quantity }), command('read', { alias, key, checkpoint }),
       ])
       if (observation.status === 'rejected') throw observation.reason
       const effects = observation.value

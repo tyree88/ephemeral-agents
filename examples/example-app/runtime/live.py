@@ -64,11 +64,11 @@ def assess(session, channel, receive, region):
         return reason(error)
 
 
-def assess_release(session, channel, receive, resource, value, expected):
+def assess_release(session, channel, receive, resource, value, expected, quantity):
     if receive(channel) != {"compare": value}:
         raise ValueError("Unexpected assessment request")
     try:
-        claim = release.assess(session, resource, value, "math")
+        claim = release.assess(session, resource, value, "math", quantity)
         if claim is expected:
             channel.sendall(json.dumps({"finding": claim}).encode() + b"\n")
             return None

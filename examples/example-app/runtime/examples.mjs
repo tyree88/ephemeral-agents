@@ -17,10 +17,22 @@ export const examples = {
   order: {
     title: 'Order fulfillment', source: 'Warehouse', target: 'stock + pickup',
     question: 'Can this order ship today?',
-    task: 'A checks for at least 3 units in stock. B checks if a pickup slot is open today.',
+    task: 'A checks stock. B checks if a pickup slot is open today.',
     a: { name: 'Stock', resource: 'stock', yes: 'Enough stock', no: 'Low stock' },
     b: { name: 'Pickup', resource: 'pickup', yes: 'Slot open', no: 'No slots' },
   },
+}
+
+// Public fixture selectors only. The host owns the corresponding observations.
+export const presets = {
+  release: { standard: '32-hour backup', fresh: '24-hour backup', late: '25-hour backup', failed: 'Failed build · 24-hour backup' },
+  order: { standard: 'Request 3 units', two: 'Request 2 units', closed: 'Request 2 units · pickup closed' },
+}
+
+export function taskFor(example, quantity) {
+  return example === 'order' ? { ...examples.order,
+    task: 'A checks for at least ' + quantity + ' units in stock. B checks if a pickup slot is open today.',
+  } : examples[example]
 }
 
 export function role(example, id) {
@@ -33,7 +45,7 @@ export function outcome(event) {
   const b = event?.workers.b?.finding
   if (a === undefined || b === undefined) return
   if (event.example === 'order') {
-    if (!a) return 'This order cannot ship today. Fewer than 3 units are available.'
+    if (!a) return 'This order cannot ship today. Fewer than ' + event.quantity + ' units are available.'
     return b ? 'This order can ship today.' : 'This order cannot ship today. No pickup slots remain.'
   }
   if (event.example === 'release') {

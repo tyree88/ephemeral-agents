@@ -26,7 +26,7 @@ for (const north of [false, true]) {
 
 test('local Qwen checks an independently approved backup at the threshold', async t => {
   const { openHost } = await import('../runtime/bridge.mjs')
-  const host = await openHost({ example: 'release', live: true, fresh: true })
+  const host = await openHost({ example: 'release', live: true, preset: 'fresh' })
   t.after(() => host.close())
   await host.start('b')
   const task = { alias: 'b', key: 'first' }
@@ -42,7 +42,7 @@ test('local Qwen checks an independently approved backup at the threshold', asyn
 test('live release proposal, distinct verified specialists and publication', async t => {
   const run = new Investigation()
   t.after(() => run.expire())
-  await run.begin('Synthetic', true, false, 'release', true)
+  await run.begin('Synthetic', true, false, 'release', 'fresh')
   assert.equal(run.phase, 'proposal', run.events[0].reason)
   for (const action of ['approve', 'read', 'publish', 'finish']) {
     assert.ok(await run.act(action, run.events.length), run.phase)

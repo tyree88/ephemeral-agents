@@ -52,11 +52,11 @@ export function useRun() {
       window.removeEventListener('online', online)
     }
   }, [run, reconnect])
-  async function act(action, provider, example) {
+  async function act(action, provider, example, preset) {
     setBusy(true)
     try {
       if (action === 'start') {
-        const result = await send('start', { run, provider, example })
+        const result = await send('start', { run, provider, example, preset })
         setEvents([])
         setRun(result.run)
       } else {
