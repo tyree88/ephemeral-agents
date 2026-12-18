@@ -74,7 +74,7 @@ class SQLiteApprovalTests(unittest.TestCase):
         self.assertEqual(len({e["event_id"] for e in events}), 2)
         dump = "\n".join(self.db.iterdump())
         for secret in (*handles, other, EXAMPLE["request_key"]):
-            self.assertNotIn(secret, dump)
+            self.assertFalse(secret in dump)
 
     def test_failed_writes_do_not_issue_a_handle_or_consume_the_key(self):
         for table in ("retries", "events"):
