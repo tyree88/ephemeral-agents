@@ -27,7 +27,9 @@ class SQLiteApprovalTests(unittest.TestCase):
         self.db.row_factory = sqlite3.Row
 
     def start(self):
-        return _SQLiteApprovals(self.path, self.permissions, lambda: self.now)
+        authority = _SQLiteApprovals(self.path, self.permissions, lambda: self.now)
+        self.addCleanup(authority.shutdown)
+        return authority
 
     def approve(self, **changes):
         return self.host.approve("owner", **{**EXAMPLE, **changes})
@@ -110,6 +112,7 @@ class SQLiteApprovalTests(unittest.TestCase):
         old = self.approve()
         prior = self.host.generation
         self.now = 0
+        self.host.shutdown()
         self.host = self.start()
         self.assertNotEqual(prior, self.host.generation)
         with self.assertRaises(PermissionError):
@@ -127,3 +130,30 @@ class SQLiteApprovalTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.approve()
         self.assertEqual(self.counts(), (0, 0, 0))
+
+    def test_disputed_record_blocks_new_work_on_startup(self):
+        for statement in (
+            "UPDATE assignments SET resource='beta'",
+            "UPDATE assignments SET state='cancelled'",
+            "DELETE FROM retries",
+            "UPDATE retries SET owner='other'",
+            "UPDATE events SET version=2",
+            "UPDATE events SET revision=0",
+            "UPDATE events SET snapshot='[]'",
+            "DELETE FROM events",
+        ):
+            with self.subTest(statement=statement), tempfile.TemporaryDirectory() as root:
+                path = Path(root) / "history.db"
+                host = _SQLiteApprovals(path, self.permissions, lambda: 0)
+                host.approve("owner", **EXAMPLE)
+                host.shutdown()
+                db = sqlite3.connect(path)
+                with db:
+                    db.execute(statement)
+                db.close()
+                host = _SQLiteApprovals(path, self.permissions, lambda: 0)
+                try:
+                    with self.assertRaises(PermissionError):
+                        host.approve("owner", **{**EXAMPLE, "request_key": "fresh"})
+                finally:
+                    host.shutdown()

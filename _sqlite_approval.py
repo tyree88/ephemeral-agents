@@ -1,6 +1,10 @@
-"""Private single-host fixture. Exclusive startup and recovery verification are pending."""
+"""Private single-host fixture. Trusted local POSIX directory, one host generation."""
 
 import hashlib
+import os
+from pathlib import Path
+
+from _sqlite_history import replay
 import json
 import math
 import secrets
@@ -12,6 +16,18 @@ from authorization import Assignment, Authority, Request
 
 
 _SCHEMA = """
+CREATE TABLE IF NOT EXISTS disputes (
+    id INTEGER PRIMARY KEY,
+    generation TEXT NOT NULL,
+    evidence TEXT NOT NULL,
+    resolved_by TEXT,
+    resolved_at REAL
+);
+CREATE TABLE IF NOT EXISTS disputed_keys (
+    owner TEXT NOT NULL,
+    key_hash TEXT NOT NULL,
+    PRIMARY KEY(owner, key_hash)
+);
 CREATE TABLE IF NOT EXISTS assignments (
     reference TEXT PRIMARY KEY NOT NULL,
     generation TEXT NOT NULL,
@@ -49,7 +65,7 @@ class _InvalidTime(ValueError):
 class _SQLiteApprovals(Authority):
     """One instance per host generation. Open a separate connection per operation."""
 
-    def __init__(self, path, permissions, clock, **options):
+    def __init__(self, path, permissions, clock, *, reviewers=(), reconcilers=(), **options):
         def checked_clock():
             now = clock()
             if type(now) not in (float, int) or not math.isfinite(now):
@@ -57,11 +73,92 @@ class _SQLiteApprovals(Authority):
             return now
 
         super().__init__(permissions, checked_clock, **options)
-        self.path = path
+        import fcntl
+
+        self.path = Path(path).resolve()
         self.generation = secrets.token_hex(16)
+        self._pid = os.getpid()
+        self._reviewers = frozenset(reviewers)
+        self._reconcilers = frozenset(reconcilers)
         self._fenced = False
-        with closing(self._connect()) as db:
-            db.executescript(_SCHEMA)
+        self._lease = Path(str(self.path) + ".host.lock").open("ab")
+        try:
+            fcntl.flock(self._lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with closing(self._connect()) as db, db:
+                db.executescript(_SCHEMA)
+                db.execute("BEGIN IMMEDIATE")
+                self._fenced = not self._consistent(db)
+        except BaseException:
+            self._lease.close()
+            raise
+
+    def shutdown(self):
+        with self._lock:
+            self._fenced = True
+            self._handles.clear()
+            self._assignments.clear()
+            self._lease.close()
+
+    def _live(self):
+        return not self._lease.closed and self._pid == os.getpid()
+
+    def _consistent(self, db):
+        if db.execute("SELECT 1 FROM disputes WHERE resolved_by IS NULL").fetchone():
+            return False
+        try:
+            replay(db)
+        except (ValueError, TypeError, KeyError, OverflowError, RecursionError):
+            self._fenced = True
+            # Preserve both accounts before an operator repairs the working tables.
+            evidence = {t: [dict(r) for r in db.execute(f"SELECT * FROM {t}")]
+                        for t in ("assignments", "retries", "events", "sqlite_sequence")}
+            saved = db.execute("INSERT INTO disputes(generation, evidence) VALUES (?, ?)",
+                               (self.generation, repr(evidence)))
+            if saved.rowcount != 1:
+                raise sqlite3.IntegrityError("Missing dispute")
+            # Keep retry tombstones even if repair discards a disputed row.
+            keys = {(r["owner"], r["key_hash"]) for r in evidence["retries"]}
+            for row in evidence["events"]:
+                try:
+                    snapshot = json.loads(row["snapshot"])
+                    owner, digest = snapshot["owner"], snapshot["key_hash"]
+                    if isinstance(owner, str) and isinstance(digest, str):
+                        keys.add((owner, digest))
+                except (TypeError, KeyError, ValueError, RecursionError):
+                    continue
+            db.executemany("INSERT INTO disputed_keys VALUES (?, ?) ON CONFLICT DO NOTHING", keys)
+            return False
+        return True
+
+    def _begin(self, db):
+        db.execute("BEGIN IMMEDIATE")
+        if not self._consistent(db):
+            self._fenced = True
+            db.commit()  # Only the dispute was written. Keep it across denial.
+            raise PermissionError("Access denied")
+
+    def history(self, actor):
+        """Trusted host supplies authenticated actors. No approval confers inspection."""
+        with self._lock:
+            if not self._live() or actor not in self._reviewers:
+                raise PermissionError("History denied")
+            with closing(self._connect()) as db:
+                return [dict(r) for r in db.execute(
+                    "SELECT id, generation, evidence, resolved_by, resolved_at FROM disputes ORDER BY id")]
+
+    def reconcile(self, actor, dispute):
+        """Attest an independently repaired store. Never unfreeze this generation."""
+        with self._lock:
+            if not self._live() or actor not in self._reconcilers or not self._fenced:
+                raise PermissionError("Reconciliation denied")
+            with closing(self._connect()) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                replay(db)
+                changed = db.execute("""UPDATE disputes SET resolved_by=?, resolved_at=?
+                                        WHERE id=? AND resolved_by IS NULL""",
+                                     (actor, self.clock(), dispute))
+                if changed.rowcount != 1:
+                    raise PermissionError("Reconciliation denied")
 
     def _connect(self):
         db = sqlite3.connect(self.path, isolation_level=None)
@@ -78,11 +175,14 @@ class _SQLiteApprovals(Authority):
         # Serialize commit and publication of the in-memory binding. A retry
         # cannot observe the committed row before its live handle is registered.
         with closing(self._connect()) as db, self._lock:
-            if self._fenced:
+            if not self._live() or self._fenced:
                 raise PermissionError("Approval denied")
             with db:
-                db.execute("BEGIN IMMEDIATE")
+                self._begin(db)
                 now = self.clock()
+                if db.execute("SELECT 1 FROM disputed_keys WHERE owner=? AND key_hash=?",
+                              (owner, digest)).fetchone():
+                    raise PermissionError("Approval denied")
                 prior = db.execute(
                     "SELECT reference FROM retries WHERE owner = ? AND key_hash = ?",
                     (owner, digest),
@@ -176,11 +276,11 @@ class _SQLiteApprovals(Authority):
             raise ValueError("Invalid outcome")
         with self._lock:
             bound = self._assignments.get(handle)
-            if self._fenced or not bound or bound.owner != owner:
+            if not self._live() or self._fenced or not bound or bound.owner != owner:
                 raise PermissionError("Closure denied")
             try:
                 with closing(self._connect()) as db, db:
-                    db.execute("BEGIN IMMEDIATE")
+                    self._begin(db)
                     assignment = self._refresh(db, handle)
                     if assignment.state != "active":
                         return assignment.state
@@ -198,12 +298,12 @@ class _SQLiteApprovals(Authority):
         # Commit intent before returning to MetadataTool. A provider call or
         # receipt by a worker is a separate observation, never inferred here.
         with self._lock:
-            if self._fenced:
+            if not self._live() or self._fenced:
                 raise PermissionError("Access denied")
             assignment = None
             try:
                 with closing(self._connect()) as db, db:
-                    db.execute("BEGIN IMMEDIATE")
+                    self._begin(db)
                     assignment = self._refresh(db, handle)
                     now = self.clock()
                     # The engine can expire its input. Publish the new state
