@@ -149,8 +149,10 @@ Use the [parent issue](https://github.com/tyree88/ephemeral-agents/issues/1) for
 | LVR2 | [#97](https://github.com/tyree88/ephemeral-agents/issues/97) | Verify one backup finding against released evidence | #96 |
 | LVR3 | [#98](https://github.com/tyree88/ephemeral-agents/issues/98) | Let the independent peer finish after a model error | #97 |
 | LVR4 | [#99](https://github.com/tyree88/ephemeral-agents/issues/99) | Distinguish a verified hold from an inconclusive review in the browser | #98 |
-
-Pause for review before [order fulfillment](https://github.com/tyree88/ephemeral-agents/issues/100).
+| LVR5 | [#100](https://github.com/tyree88/ephemeral-agents/issues/100) | Verify stock and pickup findings independently with local Qwen | #99 |
+| LVR6 | [#101](https://github.com/tyree88/ephemeral-agents/issues/101) | Freeze test data per run across Guided and Live Qwen | #100 |
+| LVR7 | [#102](https://github.com/tyree88/ephemeral-agents/issues/102) | Exercise revocation, retries, peer failures and shutdown in both reviews | #100 |
+| LVR8 | [#103](https://github.com/tyree88/ephemeral-agents/issues/103) | Reproduce the walkthrough and report verified and inconclusive outcomes | #101, #102 |
 
 ### C · Optional WAG experiment
 

@@ -49,10 +49,10 @@ test('a shutdown failure remains visible', async () => {
   assert.ok(run.events.some(e => e.kind === 'exitFailed'))
 })
 
-for (const timing of ['before invocation', 'before publication', 'during retirement']) {
-  test('expiry ' + timing + ' preserves terminal state and cleanup', async () => {
+for (const example of ['storage', 'release', 'order']) for (const timing of ['before invocation', 'before publication', 'during retirement']) {
+  test(example + ' expiry ' + timing + ' preserves terminal state and cleanup', async () => {
     const run = new Investigation()
-    await run.begin()
+    await run.begin({ example })
     const act = action => run.act(action, run.events.length)
     await act('approve')
     if (timing === 'before publication') await act('read')
@@ -69,9 +69,9 @@ for (const timing of ['before invocation', 'before publication', 'during retirem
   })
 }
 
-test('authority outage and secret host details cannot turn into approval or a raw event', async () => {
+for (const example of ['storage', 'release', 'order']) test(example + ' authority outage and secret host details cannot turn into approval or a raw event', async () => {
   const run = new Investigation()
-  await run.begin()
+  await run.begin({ example })
   await run.act('approve', 1)
   const read = run.host.read
   run.host.read = async (...args) => ({
@@ -92,7 +92,7 @@ test('missing weights never fall back to scripted discovery', async () => {
   process.env.EA_MODEL = '/missing-model-for-test'
   try {
     const run = new Investigation()
-    await run.begin('PostgreSQL', true)
+    await run.begin({ live: true })
     assert.equal(run.phase, 'inconclusive')
     assert.equal(run.events[0].reason, 'missing_weights')
     assert.equal(run.events.some(event => event.kind === 'proposed'), false)
@@ -133,12 +133,12 @@ test('shutdown awaits an in-flight turn before confirming exit', async () => {
   assert.equal(run.events.at(-1).phase, 'finished')
 })
 
-for (const failed of ['a', 'b']) {
+for (const example of ['release', 'order']) for (const failed of ['a', 'b']) {
   for (const reason of ['invalid_selection', 'contradiction']) {
-    test('isolate ' + reason + ' from ' + failed + ' while its peer publishes', async t => {
+    test(example + ' isolate ' + reason + ' from ' + failed + ' while its peer publishes', async t => {
       const run = new Investigation()
       t.after(() => run.expire())
-      await run.begin('Synthetic', false, false, 'release')
+      await run.begin({ example })
       const act = action => run.act(action, run.events.length)
       await act('approve')
       // Inject only the inference outcome. Real guided workers provide the measured reads.
@@ -168,7 +168,7 @@ test('a verified negative holds a release and a denied proposal launches nothing
   for (const approve of [false, true]) {
     const run = new Investigation()
     t.after(() => run.expire())
-    await run.begin('Synthetic', false, false, 'release')
+    await run.begin({ example: 'release' })
     for (const action of approve ? ['approve', 'read', 'publish'] : ['deny']) {
       await run.act(action, run.events.length)
     }
@@ -176,3 +176,56 @@ test('a verified negative holds a release and a denied proposal launches nothing
     else assert.deepEqual(run.events.map(e => e.kind), ['proposed', 'declined', 'checkpoint'])
   }
 })
+
+for (const example of ['release', 'order']) {
+  for (const timing of ['before', 'during', 'after']) {
+    test(example + ' revoke ' + timing + ' tool execution', async t => {
+      const run = new Investigation()
+      t.after(() => run.expire())
+      await run.begin({ example })
+      const act = async action => assert.ok(await run.act(action, run.events.length))
+      const events = (kind, alias = 'a') => run.events.filter(e => e.kind === kind && e.alias === alias)
+      await act('approve')
+      const key = run.key('a')
+      if (timing === 'after') await act('read')
+      await act(timing === 'during' ? 'race' : 'revoke')
+      const [revoked] = events('revoked')
+      assert.equal(revoked.workers.a.permission, 'Revoked')
+      assert.equal(revoked.workers.a.reads, timing === 'before' ? 0 : 1)
+      assert.equal(revoked.workers.a.releases, timing === 'after' ? 1 : 0)
+      assert.equal(events('published').length, 0)
+      if (timing === 'during') {
+        const [blocked] = events('blockedRelease')
+        assert.ok(events('lookup')[0].seq < revoked.seq && revoked.seq < blocked.seq)
+        assert.equal(blocked.request, events('lookup')[0].request)
+        assert.equal(blocked.workers.a.permission, 'Revoked')
+      } else {
+        if (timing === 'after') {
+          const [withheld] = events('withheld')
+          assert.ok(events('released')[0].seq < revoked.seq && revoked.seq < withheld.seq)
+          assert.equal(withheld.request, events('released')[0].request)
+        }
+        await act('retry')
+        assert.equal(events('denied')[0].reason, 'cancelled')
+        assert.equal(run.workers.a.reads, revoked.workers.a.reads)
+        assert.equal(events('published').length, 0)
+        await act('renew')
+        assert.notEqual(run.key('a'), key)
+        if (timing === 'after') {
+          const stale = await run.host.command('publish', { alias: 'a', key, claim: example === 'release',
+            request: events('released')[0].request })
+          assert.ok(stale.rejected)
+        }
+        await act('readAgain')
+        assert.equal(events('published').length, 1)
+        assert.equal(events('published')[0].request, events('released').at(-1).request)
+      }
+      assert.equal(events('published', 'b').length, 1)
+      await act('finish')
+      for (const alias of ['a', 'b']) {
+        assert.equal(events('started', alias).length, 1)
+        assert.equal(events('exited', alias).length, 1)
+      }
+    })
+  }
+}

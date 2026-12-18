@@ -31,11 +31,11 @@ process.once('disconnect', () => channel.destroy())
 channel.once('close', () => process.exit(0))
 process.on('message', async input => {
   try {
-    const selection = input.live ? await exchange({ select: input.resource }) : input
+    const selection = input.live ? await exchange({ select: input.resource }) : { resource: input.resource }
     if (selection.inconclusive) return process.send(selection)
     const assess = input.live ? value => exchange({ compare: value }) : undefined
     if (!['alpha', 'beta'].includes(input.resource)) {
-      return process.send(await checkStatus(exchange, selection, assess))
+      return process.send(await checkStatus(exchange, selection, assess, input.quantity))
     }
     process.send(await turn(regionTool, selection, assess))
   } catch {
