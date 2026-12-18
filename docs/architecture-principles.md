@@ -246,6 +246,16 @@ Lifting a restriction alone never resumes an assignment. The trusted host must v
 
 Test with cleanup paused. Lift the restriction and retry both a revoked and a suspended assignment. Neither may reach the provider before the resumption checks pass. After successful checks, only the suspended assignment may proceed. Repeat with the original deadline elapsed and expect zero provider calls. A result withheld during suspension must never be released by resuming.
 
+## Collaboration
+
+### P33 · Govern what agents can learn and accomplish together — Proposed
+
+Authorize each participant independently under P23. Also evaluate what recipients can infer from combined findings and what participants can accomplish through combined actions. Permission to discover, request, commission, act or receive a finding grants none of the other permissions. Collaboration never transfers a participant's authority.
+
+Organizational policy defines the protected facts, shared limits and participants whose activity must be considered together. Before disclosure or action, the trusted host checks relevant prior and pending decisions across agents and assignments. Changing workers must not reset those limits. If the required history is unavailable, withhold the affected output or action. Apply P14 to refusals too.
+
+Test two specialists reporting on the same stock snapshot to one recipient. If exact stock is confidential, prevent the recipient from learning both that three units are available and that four are not. Repeat in reverse order and concurrently. Separately, give two workers a shared five-unit limit under P24. Concurrent requests to reserve three units each must commit at most one reservation, even if both workers are individually eligible.
+
 ## Applying the principles
 
 Keep the authorization core portable. Use synthetic data and local inference by default. A2A, SPIFFE/SPIRE, Vault, Kubernetes and cloud services remain optional. Keep domain-specific rules in the relevant tool or application. Preserve auditable decisions without recording credentials or unrestricted provider payloads.
