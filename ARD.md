@@ -59,7 +59,7 @@ The diagram shows the Playground recovery path. Failed checks withhold the prote
 
 ### Principle coverage on one host
 
-These local observations use the [principles proposal](https://github.com/tyree88/ephemeral-agents/pull/105) and later draft titles. The proposal remains under review. P27, P28 and P32 refer to extensions beyond the original 26 principles.
+The [principles register](docs/architecture-principles.md) distinguishes verified local behavior from broader proposals. The [identifier crosswalk](docs/architecture-principles.md#stable-identifiers) maps earlier working titles to permanent IDs.
 
 | Principle | Evidence and remaining limit |
 | --- | --- |
