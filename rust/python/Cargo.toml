@@ -1,0 +1,13 @@
+[package]
+name = "ephemeral-authorization-python"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "_ephemeral_authorization"
+crate-type = ["cdylib"]
+
+[dependencies]
+ephemeral-authorization = { path = ".." }
+pyo3 = "0.30"

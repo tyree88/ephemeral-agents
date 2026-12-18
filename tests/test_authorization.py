@@ -224,6 +224,8 @@ class AuthorizationCases:
         self.assertEqual(self.auth.events[-1]["reason"], "malformed_request")
         with self.assertRaises(PermissionError):
             self.tool.invoke(None, dict(handle=first, action="metadata.read", resource="alpha"))
+        self.assertEqual(self.auth.events[-1]["reason"], "wrong_worker")
+        self.assertIsNone(self.auth.events[-1]["principal"])
         self.assertFalse(self.lab.calls)
         self.read(first)
         self.read(second, caller=self.b)
@@ -312,6 +314,27 @@ class AuthorizationCases:
         self.assertEqual(len(self.lab.calls), 1)
         self.assertEqual(self.auth.events[-1]["reason"], "expired")
 
+    def test_nonfinite_clock_blocks_each_phase(self):
+        handle = self.approval()
+        for bad_time in (float("nan"), float("inf"), float("-inf")):
+            for phase in ("invoke", "release"):
+                with self.subTest(phase=phase, now=bad_time):
+                    self.lab.now = bad_time if phase == "invoke" else 0
+                    before = len(self.lab.calls)
+
+                    def provider(resource, request_id):
+                        self.lab.now = bad_time
+                        return self.lab.metadata(resource, request_id)
+
+                    self.tool.provider = provider
+                    with self.assertRaisesRegex(PermissionError, "^Access denied$"):
+                        self.read(handle)
+                    self.assertEqual(len(self.lab.calls) - before, int(phase == "release"))
+                    event = self.auth.events[-1]
+                    self.assertEqual((event["phase"], event["reason"]), (phase, "invalid_time"))
+                    self.assertIsNone(event["time"])
+        json.dumps(self.auth.events, allow_nan=False)
+
     def assert_exit_denied(self, stop):
         worker = self.host.worker(self.a)
 
@@ -340,10 +363,50 @@ class AuthorizationCases:
         self.assertEqual(self.auth.events[-1]["decision"], "deny")
         self.assertEqual(self.auth.events[-1]["reason"], "wrong_recipient")
 
+    def test_unpaired_surrogates_are_malformed_before_authorization(self):
+        handle = self.approval(duration=10)
+        self.denied(handle, resource="café")
+        self.assertEqual(self.auth.events[-1]["reason"], "outside_assignment")
+        for now in (9, 10):
+            self.lab.now = now
+            for field, value in (("action", "\ud800"), ("resource", "\udfff")):
+                with self.subTest(now=now, field=field):
+                    self.denied(handle, **{field: value})
+                    event = self.auth.events[-1]
+                    self.assertEqual(event["reason"], "malformed_request")
+                    self.assertIsNone(event["assignment"])
+        self.denied(handle)
+        self.assertEqual(self.auth.events[-1]["reason"], "expired")
+
+    def test_malformed_request_still_records_denial_with_invalid_time(self):
+        handle = self.approval()
+        self.lab.now = float("nan")
+        before = len(self.auth.events)
+        with self.assertRaisesRegex(PermissionError, "^Access denied$"):
+            self.read(handle, resource="\udfff")
+        self.assertFalse(self.lab.calls)
+        self.assertEqual(len(self.auth.events), before + 1)
+        event = self.auth.events[-1]
+        self.assertEqual((event["phase"], event["decision"], event["reason"]),
+                         ("invoke", "deny", "malformed_request"))
+        self.assertIsNone(event["time"])
+        self.assertIsNone(event["assignment"])
+        self.assertNotIn(handle, json.dumps(event, allow_nan=False))
+
 
 class AuthorizationTests(AuthorizationCases, unittest.TestCase):
     def launch(self, alias):
         return LocalWorker()
+
+
+class EngineSelectionTests(unittest.TestCase):
+    def test_only_explicit_rust_selection_requires_the_binding(self):
+        with patch.dict("sys.modules", {"_ephemeral_authorization": None}):
+            Authority(set(), Scenario().clock)
+            with self.assertRaises(ImportError):
+                Authority(set(), Scenario().clock, engine="rust")
+            with self.assertRaises(ValueError):
+                Authority(set(), Scenario().clock, engine="auto")
 
 
 class ExistingAgentTests(unittest.TestCase):
