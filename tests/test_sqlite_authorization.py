@@ -269,7 +269,7 @@ class SQLiteAuthorizationTests(AuthorizationCases, unittest.TestCase):
         previous = self.host.worker(self.a)
         with self.assertRaises(BlockingIOError):
             self.open_authority()
-        self.assertEqual(self.approval(), old)
+        self.assertTrue(self.approval() == old)
         self.restart_authority()
         fresh = self.approval(request_key="fresh")
         with self.assertRaises(PermissionError):
