@@ -2,6 +2,8 @@
 
 import json
 import socket
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
@@ -42,6 +44,36 @@ class EvaluationTests(unittest.TestCase):
             session.return_value.ask.return_value = {"content": "maybe"}
             self.assertEqual({r["status"] for r in evaluate.evaluate(1)}, {"invalid"})
         self.assertEqual(len(list(evaluate.evaluate(None))), 14)
+
+
+class RecoveryTests(unittest.TestCase):
+    def test_replacement_receives_only_generic_denial(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "fixture.db"
+            for action in ("initial", "retry", "conflict"):
+                with self.subTest(action=action), ExitStack() as cleanup:
+                    host = Host(None, cleanup)
+                    host.open_recovery(path, action == "conflict")
+                    server, worker = socket.socketpair()
+                    for sock in (server, worker):
+                        cleanup.enter_context(sock)
+                        sock.settimeout(2)
+                    host.channels["a"] = server
+                    if action == "initial":
+                        host.approve("a", "alpha", "initial")
+                    else:
+                        host.receipt()
+                    worker.sendall(b'{"resource":"alpha"}\n')
+                    result = host.read("a", "initial" if action == "initial" else "receipt")
+                    reply = host.receive(worker)
+                    if action == "initial":
+                        self.assertTrue(result["released"])
+                        self.assertEqual(host.command("cancel", key="initial")["state"], "cancelled")
+                    else:
+                        self.assertTrue(reply == {"denied": True})
+                        self.assertEqual(result["reads"], 0)
+                        self.assertFalse(result["released"])
+                        self.assertFalse(host.evidence)
 
 
 class RelayTests(unittest.TestCase):

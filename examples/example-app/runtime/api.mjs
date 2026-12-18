@@ -1,3 +1,4 @@
+import { Recovery } from './recovery.mjs'
 import { createUIMessageStream, pipeUIMessageStreamToResponse } from 'ai'
 import { presets } from './examples.mjs'
 import { Investigation } from './run.mjs'
@@ -29,6 +30,7 @@ function stream(run, response) {
 
 export function playground(origin, createRun = () => new Investigation()) {
   const sessions = new Map()
+  const recoveries = new Map()
   async function handle(req, res) {
     const reply = (status, body = {}) => {
       res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
@@ -50,6 +52,8 @@ export function playground(origin, createRun = () => new Investigation()) {
       res.setHeader('Set-Cookie', 'ea=' + token + '; Path=/play; HttpOnly; SameSite=Strict')
       const timer = setTimeout(() => {
         sessions.get(token)?.expire()
+        recoveries.get(token)?.close().catch(() => {})
+        recoveries.delete(token)
         sessions.delete(token)
       }, 3600_000)
       timer.unref()
@@ -66,6 +70,13 @@ export function playground(origin, createRun = () => new Investigation()) {
     // A second request may have replaced the run while the body was streaming.
     run = sessions.get(sid)
     if (run === undefined) return reply(403)
+    if (req.url === '/play/recovery') {
+      if (typeof input?.action !== 'string' || Object.keys(input).length !== 1) return reply(400)
+      if (!recoveries.has(sid)) recoveries.set(sid, new Recovery())
+      const lab = recoveries.get(sid)
+      if (input.action !== 'status' && !await lab.advance(input.action)) return reply(409)
+      return reply(200, await lab.snapshot())
+    }
     if (input?.run !== (run?.id ?? null)) return reply(409)
     if (req.url === '/play/start') {
       if (run && run.phase !== 'finished') return reply(409)
@@ -94,6 +105,7 @@ export function playground(origin, createRun = () => new Investigation()) {
     return reply(accepted ? 200 : 409)
   }
   return { handle, async close() {
+    await Promise.all([...recoveries.values()].map(lab => lab.close()))
     await Promise.all([...sessions.values()].map(run => run?.expire()))
   } }
 }

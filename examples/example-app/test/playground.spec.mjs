@@ -377,3 +377,45 @@ for (const live of [false, true]) {
     })
   }
 }
+
+test('SQLite receipt survives host replacement without granting reads or publication', async ({ page, browser }) => {
+  const logs = []
+  page.on('console', message => logs.push(message.text()))
+  await page.goto('/')
+  await page.getByRole('link', { name: 'Explore SQLite recovery' }).click()
+  async function step(name, reads, published) {
+    const reply = page.waitForResponse(response => response.url().endsWith('/play/recovery') &&
+      response.request().postDataJSON().action !== 'status')
+    await click(page, name)
+    const body = await (await reply).json()
+    const row = body.rows.at(-1)
+    expect(Object.keys(row).sort()).toEqual(body.rows.length === 1
+      ? ['action', 'published', 'reads', 'reference'] : ['action', 'published', 'reads'])
+    expect(row.reads).toBe(reads)
+    expect(row.published).toBe(published)
+    await expect(page.locator('tbody tr')).toHaveCount(body.rows.length)
+    await expect(page.locator('.ledger')).toContainText('No active access')
+    logs.push(JSON.stringify(body), await page.locator('main').innerText())
+  }
+  await step('Approve one read and revoke', 1, false)
+  const receipt = await page.locator('code').innerText()
+  expect(receipt).toMatch(/^[a-f0-9]{24}$/)
+  await page.reload()
+  await expect(page.locator('code')).toHaveText(receipt)
+  await expect(page.locator('tbody tr')).toHaveCount(1)
+  const other = await browser.newPage()
+  try {
+    await other.goto(new URL('/recovery', page.url()).href)
+    await expect(other.getByRole('button', { name: 'Approve one read and revoke' })).toBeEnabled()
+    await expect(other.locator('tbody tr')).toHaveCount(0)
+    await expect(other.locator('main')).not.toContainText(receipt)
+  } finally { await other.close() }
+  await step('Restart and retry', 0, false)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await step('Test conflicting history', 0, false)
+  expect(/east/i.test(logs.join(' '))).toBe(false)
+  await step('Approve a new read and publish', 1, true)
+  await expect(page.getByText(/region matches East/)).toBeVisible()
+  expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true)
+  expect(/handle|key_hash|request_id|unknown_assignment|authority_unavailable|snapshot|generation|evidence|[a-f0-9]{32}/i.test(logs.join(' '))).toBe(false)
+})

@@ -2,6 +2,12 @@
 
 A local application owns the agent lifecycle. The [Python authorization core](../../authorization.py) decides which reads are allowed. All inventory is synthetic.
 
+## Explore SQLite recovery
+
+With the local Playground running, select **Explore SQLite recovery** or visit [/recovery](http://127.0.0.1:3100/recovery). Use the synthetic owner controls to approve one read and revoke, retry after restart, test conflicting history on a separate copy, then approve a new read and publish on the original store. Expect read counts of 1, 0, 0 and 1. Only the final check publishes. A blocked copy stays blocked. This walkthrough does not repair it.
+
+Every step starts and stops a Python host and a verified worker. Only the owner sees a historical reference. A denied worker receives a generic refusal. Reloading shows the same session's recorded observations without running a step. A new browser session starts empty. Temporary files last at most until normal session expiry or clean server shutdown. An abrupt server exit can leave synthetic files behind. This is a local POSIX fixture with Python decisions. Guided investigations still default to memory.
+
 ## Try a guided review in the terminal
 
 Use macOS or Linux, Node 26, npm and Python 3.12. From this directory run
