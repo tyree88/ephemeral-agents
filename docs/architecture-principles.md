@@ -256,6 +256,14 @@ Organizational policy defines the protected facts, shared limits and participant
 
 Test two specialists reporting on the same stock snapshot to one recipient. If exact stock is confidential, prevent the recipient from learning both that three units are available and that four are not. Repeat in reverse order and concurrently. Separately, give two workers a shared five-unit limit under P24. Concurrent requests to reserve three units each must commit at most one reservation, even if both workers are individually eligible.
 
+### P34 · Apply collaboration boundaries even without a declared relationship — Proposed
+
+Organizational policy defines which activities the trusted host must consider together under P33. Use verified facts such as the ultimate recipient, protected resource, evidence revision, customer or shared objective. Apply every relevant boundary, including across separate commissions and intermediaries. Agents need not communicate directly or declare a relationship for their combined effects to matter.
+
+A shared attribute matters only where policy makes it relevant. Correlating activity grants no permission to communicate, inspect another assignment or learn who else participated. If a required link cannot be verified, withhold the affected action or disclosure. A different request key or worker cannot bypass a shared limit.
+
+Test two independent reviews with different keys and no direct contact. Under a rule protecting exact stock per recipient and inventory snapshot, route one finding through a relay to the same verified recipient. Enforce the combined disclosure limit even through the relay. Repeat with an unrelated product and confirm that the first product's limit does not block an otherwise permitted finding.
+
 ## Applying the principles
 
 Keep the authorization core portable. Use synthetic data and local inference by default. A2A, SPIFFE/SPIRE, Vault, Kubernetes and cloud services remain optional. Keep domain-specific rules in the relevant tool or application. Preserve auditable decisions without recording credentials or unrestricted provider payloads.
