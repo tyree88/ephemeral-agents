@@ -378,6 +378,21 @@ class AuthorizationCases:
         self.denied(handle)
         self.assertEqual(self.auth.events[-1]["reason"], "expired")
 
+    def test_malformed_request_still_records_denial_with_invalid_time(self):
+        handle = self.approval()
+        self.lab.now = float("nan")
+        before = len(self.auth.events)
+        with self.assertRaisesRegex(PermissionError, "^Access denied$"):
+            self.read(handle, resource="\udfff")
+        self.assertFalse(self.lab.calls)
+        self.assertEqual(len(self.auth.events), before + 1)
+        event = self.auth.events[-1]
+        self.assertEqual((event["phase"], event["decision"], event["reason"]),
+                         ("invoke", "deny", "malformed_request"))
+        self.assertIsNone(event["time"])
+        self.assertIsNone(event["assignment"])
+        self.assertNotIn(handle, json.dumps(event, allow_nan=False))
+
 
 class AuthorizationTests(AuthorizationCases, unittest.TestCase):
     def launch(self, alias):

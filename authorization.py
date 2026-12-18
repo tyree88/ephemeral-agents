@@ -69,9 +69,15 @@ class Authority:
         # Only copy approved aliases. Raw messages and handles can contain secrets.
         request = assignment.request if assignment else None
         if now is None:
-            now = self.clock()
+            try:
+                now = self.clock()
+            except (ValueError, OSError):
+                # An early denial still needs an event if the clock rejects
+                # its sample. Never use a missing timestamp to grant access.
+                if reason == "approved":
+                    raise
         self.events.append({
-            "time": now if isfinite(now) else None,
+            "time": now if now is not None and isfinite(now) else None,
             "request_id": request_id,
             "assignment": assignment.reference if assignment else None,
             "principal": actor,
