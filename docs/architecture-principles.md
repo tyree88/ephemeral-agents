@@ -264,6 +264,14 @@ A shared attribute matters only where policy makes it relevant. Correlating acti
 
 Test two independent reviews with different keys and no direct contact. Under a rule protecting exact stock per recipient and inventory snapshot, route one finding through a relay to the same verified recipient. Enforce the combined disclosure limit even through the relay. Repeat with an unrelated product and confirm that the first product's limit does not block an otherwise permitted finding.
 
+### P35 · Agent communication requires independent, temporary authorization — Proposed
+
+Even within one organization, agents need explicit, time-bounded permission to communicate. Bind permission to verified participants, purpose, message types, direction and deadline. Permission to ask a question does not automatically permit a reply, access to a resource or forwarding to another recipient.
+
+Start with the trusted host mediating every exchange. Check permission at send time and again before delivery, including the disclosure limits in P33 and P34. Organizational policy may later permit other communication modes only where they enforce the required checks. If those checks are unavailable, withhold the message.
+
+Test two agents in the same organization with valid resource assignments. Without communication permission, deliver nothing. Authorize one question and a bounded reply. Reject forwarding to a third agent. Revoke communication while the reply is pending and verify that the host withholds it while unrelated resource assignments remain usable.
+
 ## Applying the principles
 
 Keep the authorization core portable. Use synthetic data and local inference by default. A2A, SPIFFE/SPIRE, Vault, Kubernetes and cloud services remain optional. Keep domain-specific rules in the relevant tool or application. Preserve auditable decisions without recording credentials or unrestricted provider payloads.
