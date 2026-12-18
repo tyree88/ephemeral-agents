@@ -87,6 +87,14 @@ def trio(rows, field, scale, case=None):
 
 def tables(groups):
     budgets(groups)
+    print("\n| Measured protected work across both engines | Attempts | Refused early | Provider calls | Withheld after read | Delivered |")
+    print("| --- | ---: | ---: | ---: | ---: | ---: |")
+    for mode, label in (("protected", "Incident mix"), ("cancellation", "Cancellation under contention")):
+        trials = [r for (_, work, _), rows in groups.items() if work == mode for r in rows]
+        fields = ("attempts", "early", "reads", "withheld", "delivered")
+        counts = " | ".join(f"{sum(r[k] for r in trials):,}" for k in fields)
+        print(f"| {label} | {counts} |")
+
     print("\n| Workers | Work | Engine | All µs | Read µs | Close µs | Attempts/s | Peak MiB |")
     print("| ---: | --- | --- | ---: | ---: | ---: | ---: | ---: |")
     for (lanes, mode, engine), rows in groups.items():
