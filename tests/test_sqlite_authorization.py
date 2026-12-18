@@ -34,7 +34,7 @@ class SQLiteAuthorizationTests(AuthorizationCases, unittest.TestCase):
 
     def restart_authority(self):
         self.auth.shutdown()
-        self.host.close()
+        # Previous workers remain alive on their original channels until cleanup.
         super().restart_authority()
         self.host = Host(self.launch)
         self.addCleanup(self.host.close)
@@ -261,14 +261,15 @@ class SQLiteAuthorizationTests(AuthorizationCases, unittest.TestCase):
 
     def test_exclusive_generation_and_fresh_channel(self):
         old = self.approval()
-        channel = self.host.worker(self.a).channel
+        previous = self.host.worker(self.a)
         with self.assertRaises(BlockingIOError):
             self.open_authority()
         self.assertEqual(self.approval(), old)
         self.restart_authority()
         fresh = self.approval(request_key="fresh")
         with self.assertRaises(PermissionError):
-            self.tool.invoke(channel, dict(handle=fresh, action="metadata.read", resource="alpha"))
+            previous.invoke(self.tool, dict(handle=fresh, action="metadata.read", resource="alpha"))
+        self.assertTrue(previous.process.is_alive())
         self.denied(old)
         self.assertFalse(self.lab.calls)
         self.assertEqual(self.read(fresh), {"region": "east"})
