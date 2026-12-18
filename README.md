@@ -86,6 +86,8 @@ python3 -m unittest discover -s tests -v
 
 To read the core implementation, start with [the example approval](tests/approval.example.json), then [the tool](authorization.py) and [the acceptance tests](tests/test_authorization.py).
 
+The optional [Rust authorization core](rust/README.md) checks individual decisions against the Python reference. The running tool still uses Python.
+
 ---
 
 ## What cancellation changes
