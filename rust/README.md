@@ -16,6 +16,8 @@ The [parity test](tests/parity.rs) runs the [Python reference](tests/reference.p
 
 To challenge the comparison, change `>=` to `>` at the deadline in a disposable copy of [the library](src/lib.rs). The parity test must fail at exactly 10.25 seconds with a Rust allow and a Python expiry denial.
 
+To check coverage in a separate copy, replace the target `"alpha "` with `"alpha"` in the Python generator. This still emits 1,344 rows but only 896 distinct inputs. The comparison must reject the duplicate, even when both implementations agree.
+
 ## Decision contract
 
 The trusted host verifies the channel and supplies the caller, phase, requested action and exact resource. It resolves the handle to a current metadata read assignment or supplies `None` for an unknown handle. The host supplies finite seconds on the same clock for both time values. Verification or state outages must block access at the host.

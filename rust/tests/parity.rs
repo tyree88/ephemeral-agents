@@ -3,6 +3,7 @@
 use ephemeral_authorization::{
     evaluate, Decision, Denial, Input, MetadataAssignment, Phase, State, Transition,
 };
+use std::collections::HashSet;
 use std::process::Command;
 
 fn expected(decision: &str, reason: &str, transition: &str) -> Decision {
@@ -41,12 +42,16 @@ fn decisions_match_python_authority() {
         String::from_utf8_lossy(&output.stderr)
     );
     let cases = String::from_utf8(output.stdout).unwrap();
-    let mut count = 0;
+    let mut inputs = HashSet::new();
     for line in cases.lines() {
         // Deliberately keep whitespace in targets such as "alpha ".
         let fields: Vec<_> = line.split('\t').collect();
         let [phase, state, worker, approved, caller, action, target, now, deadline, decision, reason, transition] =
             <[&str; 12]>::try_from(fields).expect("Expected 12 reference fields");
+        let key = [
+            phase, state, worker, approved, caller, action, target, now, deadline,
+        ];
+        assert!(inputs.insert(key), "Duplicate reference input {key:?}");
         let assignment = match state {
             "missing" => None,
             _ => Some(MetadataAssignment {
@@ -80,7 +85,6 @@ fn decisions_match_python_authority() {
             expected(decision, reason, transition),
             "Case {line:?}"
         );
-        count += 1;
     }
-    assert_eq!(count, 1344, "Incomplete reference matrix");
+    assert_eq!(inputs.len(), 1344, "Incomplete reference matrix");
 }
