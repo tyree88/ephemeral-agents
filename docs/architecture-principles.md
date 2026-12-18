@@ -6,11 +6,17 @@ Use these principles when designing a change or reviewing a claim. The [architec
 
 **Implemented** means the linked local path enforces the stated behavior within its trust assumptions. **Partial** means a narrower behavior exists and the remaining policy is proposed. **Proposed** describes design intent. A proposal grants no permission and adds no work to the current milestone. Status follows the code in this checkout. A feature branch, simulation or passing local test alone cannot establish a production guarantee.
 
+## Design decision and current implementation
+
+[ADR 0001](adr/0001-trusted-runtime.md) adopts an application-managed local runtime as the design direction. The organization governs authority. The trusted application supervisor manages the runtime and workers. It may exercise only delegated rights. The runtime owns live enforcement, trusted adapters mediate provider access, and worker SDKs cannot authorize their own requests. An organization-managed host shared across applications remains a future option.
+
+**Verified today.** The Python host checks protected reads and controls provider effects. The optional Rust library evaluates facts supplied by Python. It cannot establish their freshness. The local SQLite fixture uses the Python host. The independent Rust process, cross-language clients and default cutover still need separate evidence.
+
 ## How to read this register
 
 Of the 45 principles, **5 are implemented locally**, **21 have partial coverage** and **19 are proposals**. Each status applies only to the named behavior and deployment.
 
-The baseline is [merged revision 6ccf09f](https://github.com/tyree88/ephemeral-agents/commit/6ccf09f0734e72078c545847950e1da7d43609b4). Read P01 with [P37](#p37) for the division between an agent's choices and the organization's authority. Start with [P29](#p29) for the next experiment. [Verification and open questions](#verification-and-open-questions) connects the design to reproducible checks.
+The baseline is [merged revision ae302bd](https://github.com/tyree88/ephemeral-agents/commit/ae302bddebb4ccf853b671a76c3577086e436e5c). Read P01 with [P37](#p37) for the division between an agent's choices and the organization's authority. Start with [P29](#p29) for the next experiment. [Verification and open questions](#verification-and-open-questions) connects the design to reproducible checks.
 
 | Decision | Principles | Boundary |
 | --- | --- | --- |
@@ -173,9 +179,9 @@ Authorization decisions must preserve consistent security guarantees regardless 
 
 **Local evidence.** The [local tests](../tests/test_authorization.py) and [Docker worker suite](../tests/docker_suite.py) exercise the same Python authority with different worker launchers and identity checks. Both use a trusted host. The [shared contract](../SPEC.md#persistent-authorization-and-recovery) also runs against memory and SQLite separately. The [Rust comparison](../rust/README.md) checks 1,344 scenarios mapping to 1,128 distinct Rust inputs. The Python host still owns enforcement with either evaluator.
 
-**Still to prove.** A Rust host must repeat the protected effects and recovery checks. For distributed or federated use, identify the policy authority and the trust placed in each verifier. A remote participant cannot expand the commission. Test partitions and conflicting revocations before claiming cross-host consistency.
+**Still to prove.** The [frozen comparison plan](rust-m4-comparison.md) tests the cost of switching evaluators in the same Python host. Repeat the comparison across the actual process boundary at Rust M6, including transport. Demonstrate a second client language at Rust M8. A Rust host must repeat the protected effects and recovery checks. For distributed or federated use, identify the policy authority and the trust placed in each verifier. A remote participant cannot expand the commission. Test partitions and conflicting revocations before claiming cross-host consistency.
 
-Future SDKs, embedded runtimes and framework middleware must preserve one portable core. Each integration must preserve [the same trust contract](../ARD.md#what-changes-outside-the-local-host). A worker that skips an SDK or middleware hook must still encounter enforcement at the protected resource boundary.
+Future SDKs, embedded runtimes and framework middleware must preserve [the same trust contract](../ARD.md#what-changes-outside-the-local-host). A worker that skips an SDK or middleware hook must still encounter enforcement at the protected resource boundary.
 
 Before claiming equivalent behavior, replay [T1–T9](../SPEC.md) for each deployment. For replicas, retry an approval through a second instance and verify one assignment with the original deadline. After one instance acknowledges cancellation, a retry through another must cause zero provider calls. A pending lookup must withhold its result if cancellation precedes the release decision.
 
@@ -522,7 +528,7 @@ Run the local checks with synthetic data. Separate the tested host, store, evalu
 | Local Python tool · P01–P07, P15, P18, P20 | [T1–T9](../SPEC.md#persistent-authorization-and-recovery) on memory and SQLite. Observe a live peer after cancellation, an exact deadline and a paused response. | Does each new deployment preserve the same ordering and identity guarantees? |
 | Commission and evidence · P08–P14, P23, P36 | [Guided and model checks](../examples/example-app/README.md) and [publication tests](../examples/example-app/test/binding.test.mjs). Record separately whether a real model ran. | Can the host independently authorize later reuse, declassification and a new audience? |
 | Journal and restart · P21–P22, P25, P27–P28, P32 | [Recovery walkthrough](sqlite-recovery.md) and [fault register](../PITFALLS.md#local-authorization). Check zero stale reads and zero stale publications. | How are rollback, independent emergency withdrawal and restoration across hosts verified? |
-| Rust · P06, P17, P20 | [Offline parity, optional binding and broken-client tests](../rust/README.md). Keep the Python-only baseline independent of Cargo. | [#123](https://github.com/tyree88/ephemeral-agents/issues/123) sets the budget before measurement. [#125](https://github.com/tyree88/ephemeral-agents/issues/125) decides whether to transfer the runtime. [#139](https://github.com/tyree88/ephemeral-agents/issues/139) gates SQLite after #112, #114, #128 and #135. |
+| Rust · P06, P17, P20 | [Offline parity, optional binding and broken-client tests](../rust/README.md). Keep the Python-only baseline independent of Cargo. | The budget is approved. [#124](https://github.com/tyree88/ephemeral-agents/issues/124) measures the two evaluators. [#125](https://github.com/tyree88/ephemeral-agents/issues/125) decides whether to transfer the runtime. [#139](https://github.com/tyree88/ephemeral-agents/issues/139) gates SQLite after #112, #114, #128 and #135. [#143](https://github.com/tyree88/ephemeral-agents/issues/143) gates any default switch. |
 | Governed agency · P29, P37–P42 | Start with the [paired order experiment](#order-fulfillment-experiment). Compare recommendation, mandatory policy and explicit exception. | Can the agent voluntarily reduce total authority while still completing its commission? |
 | Continuity · P33–P35, P43–P45 | Proposed tests include concurrent executions, replayed invitations, late replies and duplicate wakeups. | Can work survive replacement without inheriting access, context or another agent’s commitments? |
 
