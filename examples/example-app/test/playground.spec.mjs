@@ -321,3 +321,19 @@ test('live 32-hour review never presents a stale backup as fresh', async ({ page
   await expect(page.locator('.statbar')).toContainText(partial ? 'Findings 1' : 'Findings 2')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })
+
+test('live order verifies the two independent specialists', async ({ page }) => {
+  test.skip(!process.env.PLAY_LIVE, 'Needs local Qwen')
+  test.setTimeout(90000)
+  await page.goto('/')
+  await page.getByRole('combobox', { name: 'Example', exact: true }).selectOption('order')
+  for (const action of ['Live Qwen', 'Start investigation', 'Approve both', 'Run both checks', 'Publish both']) {
+    await click(page, action)
+  }
+  await expect(page.locator('.outcome')).toContainText('Fewer than 3 units')
+  await click(page, 'Stop workers')
+  const events = (await page.locator('pre').allTextContents()).map(JSON.parse).reverse()
+  for (const kind of ['selected', 'lookup', 'released', 'assessed', 'published', 'exited']) {
+    expect(events.filter(e => e.kind === kind).map(e => e.alias)).toEqual(['a', 'b'])
+  }
+})

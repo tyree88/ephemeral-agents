@@ -1,4 +1,4 @@
-"""Host-owned release predicates and bounded model questions."""
+"""Host-owned release and order predicates and bounded model questions."""
 
 import json
 
@@ -11,13 +11,24 @@ def expected(resource, value):
         return value == "passed"
     if resource == "backup" and type(value) is int and value >= 0:
         return value <= 24
-    raise ValueError("Invalid release evidence")
+    if type(value) is int and value >= 0:
+        if resource == "stock":
+            return value >= 3
+        if resource == "pickup":
+            return value > 0
+    raise ValueError("Invalid status evidence")
 
 
 def question(resource, value, wording):
     if resource == "build":
         expression = f"{value} == passed"
         business = f"The build status is {value}. Did the build pass?"
+    elif resource == "stock":
+        expression = f"{value} >= 3"
+        business = f"There are {value} units in stock. Is that enough for 3 units?"
+    elif resource == "pickup":
+        expression = f"{value} > 0"
+        business = f"There are {value} pickup slots. Is a slot available?"
     else:
         expression = f"{value} <= 24"
         business = (f"A release requires a backup at most 24 hours old. "
@@ -35,10 +46,11 @@ def assess(session, resource, value, wording):
 
 
 def select(session, resource):
+    resources = ["stock", "pickup"] if resource in ("stock", "pickup") else ["build", "backup"]
     tool = {"type": "function", "function": {
-        "name": "read_status", "description": "Read one release check.",
+        "name": "read_status", "description": "Read one status check.",
         "parameters": {"type": "object", "properties": {
-            "resource": {"type": "string", "enum": ["build", "backup"]}},
+            "resource": {"type": "string", "enum": resources}},
             "required": ["resource"], "additionalProperties": False}}}
     reply = session.ask("Use read_status once for the named resource. Never guess.",
                         f"What is the current status of {resource}?", tool=tool)
@@ -55,8 +67,10 @@ def select(session, resource):
 
 def propose(session, inventory):
     """Only a complete proposal over the public inventory can reach the owner."""
+    if inventory not in (["build", "backup"], ["stock", "pickup"]):
+        return False
     reply = session.ask("Return only a JSON array of strings.",
-                        "Which checks are required for a release? List every supplied name exactly once: "
+                        "List every supplied name exactly once: "
                         + ", ".join(inventory) + ".")
     text = reply.get("content")
     if reply.get("tool_calls") or not isinstance(text, str):
@@ -70,4 +84,4 @@ def propose(session, inventory):
         return False
     return (isinstance(names, list) and len(names) == len(inventory)
             and all(type(name) is str for name in names)
-            and set(names) == set(inventory) == {"build", "backup"})
+            and set(names) == set(inventory))

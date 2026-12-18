@@ -83,3 +83,18 @@ test('live stale backup can only publish a hold or leave the review incomplete',
     assert.equal(worker.execution, 'Exited')
   }
 })
+
+test('live order specialists publish independently verified findings', async t => {
+  const run = new Investigation()
+  t.after(() => run.expire())
+  await run.begin('Synthetic', true, false, 'order')
+  assert.equal(run.phase, 'proposal', run.events[0].reason)
+  for (const action of ['approve', 'read', 'publish', 'finish']) {
+    assert.ok(await run.act(action, run.events.length), JSON.stringify(run.events.filter(e => e.reason)))
+  }
+  for (const kind of ['bound', 'selected', 'lookup', 'released', 'assessed', 'published', 'exited']) {
+    assert.deepEqual(run.events.filter(e => e.kind === kind).map(e => e.alias), ['a', 'b'], kind)
+  }
+  assert.equal(run.workers.a.finding, false)
+  assert.equal(run.workers.b.finding, true)
+})

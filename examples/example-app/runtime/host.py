@@ -42,8 +42,8 @@ class LabAuthority(Authority):
 FIXTURES = {
     "release": {"a": ("build", "passed", lambda status: release.expected("build", status)),
                 "b": ("backup", 32, lambda hours: release.expected("backup", hours))},
-    "order": {"a": ("stock", 2, lambda units: units >= 3),
-              "b": ("pickup", 1, lambda slots: slots > 0)},
+    "order": {"a": ("stock", 2, lambda units: release.expected("stock", units)),
+              "b": ("pickup", 1, lambda slots: release.expected("pickup", slots))},
 }
 
 
@@ -223,10 +223,10 @@ def main(path):
         listener.settimeout(5)
         port = None
         if "--live" in sys.argv:
-            if sys.argv[2] == "release":
+            if sys.argv[2] in ("release", "order"):
                 port, error = live.start_model(cleanup)
                 if not error:
-                    inventory = [task[0] for task in FIXTURES["release"].values()]
+                    inventory = [task[0] for task in FIXTURES[sys.argv[2]].values()]
                     try:
                         if not release.propose(live.Session(port), inventory):
                             error = "no_proposal"

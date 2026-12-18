@@ -47,6 +47,7 @@ test('status checks respond to changed data on either side of each threshold', a
     const check = status => checkStatus(async () => ({ status }), { resource })
     assert.deepEqual(await check(yes), { finding: true })
     assert.deepEqual(await check(no), { finding: false })
+    if (resource === 'stock') assert.deepEqual(await check(4), { finding: true })
     await assert.rejects(check(null))
   }
 })

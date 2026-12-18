@@ -26,7 +26,7 @@ test('local owner commands stay within one run and replay has no side effects', 
   const second = await login()
   const start = async cookie => (await (await send('start', cookie, { run: null })).json()).run
   assert.equal((await send('session', first)).headers.get('set-cookie'), null)
-  for (const [example, provider] of [['order', 'Qwen'], ['release', 'PostgreSQL'], ['other', 'Synthetic'], ['storage', 'QwenFresh'], ['release', 'QwenChanged']]) {
+  for (const [example, provider] of [['order', 'QwenFresh'], ['release', 'PostgreSQL'], ['other', 'Synthetic'], ['storage', 'QwenFresh'], ['release', 'QwenChanged']]) {
     assert.equal((await send('start', first, { run: null, example, provider })).status, 400)
   }
   const competing = await Promise.all([start(first), start(first)])

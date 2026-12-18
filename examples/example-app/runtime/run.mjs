@@ -53,7 +53,7 @@ export class Investigation {
     this.provider = provider
     if (live) {
       this.mode = 'Qwen'
-      if (!['storage', 'release'].includes(example)) throw new Error('Unsupported live example')
+      if (!Object.hasOwn(examples, example)) throw new Error('Unsupported live example')
       const postgres = example === 'storage'
       this.provider = postgres ? 'PostgreSQL' : 'Synthetic'
       try {

@@ -72,7 +72,7 @@ export function playground(origin, createRun = () => new Investigation()) {
       const providers = {
         storage: ['Synthetic', 'PostgreSQL', 'Qwen', 'QwenChanged'],
         release: ['Synthetic', 'Qwen', 'QwenFresh'],
-        order: ['Synthetic'],
+        order: ['Synthetic', 'Qwen'],
       }
       const provider = input.provider === undefined ? 'Synthetic' : input.provider
       if (typeof example !== 'string' || !Object.hasOwn(providers, example) ||

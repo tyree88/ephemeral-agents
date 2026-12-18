@@ -84,7 +84,7 @@ function eventLabel(event) {
   if (event.mode === 'Qwen') {
     if (event.kind === 'proposed') return 'Qwen proposed the review'
     if (event.kind === 'assessed') return 'Host verified the model assessment'
-    if (event.kind === 'selected' && event.example === 'release') return 'Qwen selected the status tool'
+    if (event.kind === 'selected' && event.example !== 'storage') return 'Qwen selected the status tool'
     if (event.reason === 'contradiction') return 'Host withheld conflicting assessment'
   }
   const label = labels[event.kind]
@@ -138,7 +138,7 @@ export default function Home() {
         <h1>{example.title}</h1>
         {upcoming ? <div className="modes" role="group" aria-label="Next investigation">
           <button aria-pressed={!live} disabled={pending} onClick={() => setProvider('Synthetic')}><BookOpen size={16}/> Guided</button>
-          <button aria-pressed={live} disabled={pending || choice === 'order'} onClick={() => setProvider('Qwen')}><Cpu size={16}/> Live Qwen</button>
+          <button aria-pressed={live} disabled={pending} onClick={() => setProvider('Qwen')}><Cpu size={16}/> Live Qwen</button>
         </div> : <span className="badge">{live ? <Cpu size={16}/> : <BookOpen size={16}/>} {live ? 'Live · Qwen' : 'Guided mode'}</span>}
       </div>
       <div className="workspace">
@@ -164,7 +164,7 @@ export default function Home() {
             {error && <p role="alert">{error}</p>}
             {upcoming && <label className="source">{latest ? 'Next example' : 'Example'}
               <select disabled={pending} value={choice} onChange={e => { setChoice(e.target.value); setProvider(live ? 'Qwen' : 'Synthetic') }}>
-                {Object.entries(examples).filter(([id]) => !live || id !== 'order').map(([id, item]) => <option key={id} value={id}>{item.title}</option>)}
+                {Object.entries(examples).map(([id, item]) => <option key={id} value={id}>{item.title}</option>)}
               </select>
             </label>}
             {upcoming && live && choice === 'release' && <label className="source">Test data
@@ -189,8 +189,8 @@ export default function Home() {
               {pending && !error ? 'Waiting for host…' : primary[1]}</button>
               {secondary && <button disabled={busy} onClick={() => act(secondary[0])}>{secondary[1]}</button>}
             </div>
-            {upcoming && !live && <p className="hint">{choice === 'order' && 'Order fulfillment is Guided only. '}Real workers follow a fixed script. No model or API key needed.</p>}
-            {upcoming && live && <p className="hint">Requires local Qwen and llama-server. {choice === 'release' ? 'Uses in-memory data. The host checks each answer against the evidence.' : 'Storage also requires PostgreSQL in Docker.'} You control approval.</p>}
+            {upcoming && !live && <p className="hint">Real workers follow a fixed script. No model or API key needed.</p>}
+            {upcoming && live && <p className="hint">Requires local Qwen and llama-server. {choice !== 'storage' ? 'Uses in-memory data. The host checks each answer against the evidence.' : 'Storage also requires PostgreSQL in Docker.'} You control approval.</p>}
             {phase === 'ready' && <button className="race" disabled={busy} onClick={() => act('race')}>Try revoking A during the lookup</button>}
           </section>
           <Timeline events={log}/>
