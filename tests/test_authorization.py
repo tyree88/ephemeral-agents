@@ -347,6 +347,19 @@ class AuthorizationTests(AuthorizationCases, unittest.TestCase):
 
 
 class ExistingAgentTests(unittest.TestCase):
+    def test_receipt_alone_cannot_reissue_a_handle(self):
+        lab = Scenario()
+        permissions = {(lab.owner, EXAMPLE["worker"], EXAMPLE["resource"])}
+        original = Authority(permissions, lab.clock)
+        handle = original.approve(lab.owner, **EXAMPLE)
+        # Simulate only the retained history, with no live indexes.
+        restarted = Authority(permissions, lab.clock)
+        restarted._requests = original._requests.copy()
+        self.assertNotIn(handle, repr(restarted._requests))
+        with self.assertRaises(PermissionError):
+            restarted.approve(lab.owner, **EXAMPLE)
+        self.assertFalse(restarted.events)
+
     def test_existing_worker_requires_approval(self):
         # The application owns this process before the tool or assignment exists.
         worker = LocalWorker()

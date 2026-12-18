@@ -48,9 +48,11 @@ class Authority:
         self.resources = {resource for _, _, resource in self.permissions}
         self.clock = clock
         self._lock = Lock()
-        self._assignments = {}
-        self._requests = {}
-        # shortcut: retain events and retry keys in memory, use durable storage before hosting.
+        # Retry history contains no bearer handles. Both live indexes belong
+        # to this host generation only. Worker aliases are never recycled.
+        self._requests = {}      # (owner, request key) -> assignment
+        self._handles = {}       # public reference -> live handle
+        self._assignments = {}   # live handle -> assignment
         self.events = []
 
     def _record(self, assignment, actor, phase, reason, request_id, target=None):
@@ -82,9 +84,13 @@ class Authority:
         key = (owner, request.request_key)
         with self._lock:
             if key in self._requests:
-                handle = self._requests[key]
-                if self._assignments[handle].request != request:
+                assignment = self._requests[key]
+                if assignment.request != request:
                     raise ValueError("Request key already used with different inputs")
+                # A historical receipt can never mint a replacement binding.
+                handle = self._handles.get(assignment.reference)
+                if handle is None or self._assignments.get(handle) is not assignment:
+                    raise PermissionError("Approval denied")
                 return handle
 
             handle = secrets.token_urlsafe()
@@ -93,7 +99,8 @@ class Authority:
             )
             self._assignments[handle] = assignment
             self._record(assignment, owner, "approve", "approved", secrets.token_hex(12))
-            self._requests[key] = handle
+            self._handles[assignment.reference] = handle
+            self._requests[key] = assignment
             return handle
 
     def close(self, owner, handle, outcome):
