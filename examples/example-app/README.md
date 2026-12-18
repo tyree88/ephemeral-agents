@@ -8,6 +8,8 @@ With the local Playground running, select **Explore SQLite recovery** or visit [
 
 Every step starts and stops a Python host and a verified worker. Only the owner sees a historical reference. A denied worker receives a generic refusal. Reloading shows the same session's recorded observations without running a step. A new browser session starts empty. Temporary files last at most until normal session expiry or clean server shutdown. An abrupt server exit can leave synthetic files behind. This is a local POSIX fixture with Python decisions. Guided investigations still default to memory.
 
+See the [clean checkout walkthrough](../../docs/sqlite-recovery.md) for file locations, the browser test and operator reconciliation.
+
 ## Try a guided review in the terminal
 
 Use macOS or Linux, Node 26, npm and Python 3.12. From this directory run
@@ -18,7 +20,7 @@ npm run guided
 npm test
 ```
 
-No weights, cloud service, database or A2A installation is required for these commands. The CLI proposes alpha, starts a real worker, observes zero reads before approval and one after approval, checks the finding and waits for exit. Run `node /absolute/path/to/examples/example-app/guided.mjs` from any working directory.
+The recovery tests use temporary SQLite files through Python’s standard library. These commands require no model weights, cloud service, database server or A2A installation. The CLI proposes alpha, starts a real worker, observes zero reads before approval and one after approval, checks the finding and waits for exit. Run `node /absolute/path/to/examples/example-app/guided.mjs` from any working directory.
 
 ## Connect an agent
 
@@ -67,7 +69,7 @@ npm run build
 PLAY_DB=1 npm run browser
 ```
 
-The last command starts the production build locally on ports 3111–3117 with separate test listeners for expiry, authority failure, unconfirmed shutdown and injected release assessments. Run `npm run browser` without PLAY_DB or PLAY_LIVE for offline cases only. No fault commands are accepted from the browser. Use `npm start` after a build to serve the application on port 3100.
+The last command starts the production build locally on ports 3111–3117 with separate test listeners for expiry, authority failure, unconfirmed shutdown and injected release assessments. Run `npm run browser` without PLAY_DB or PLAY_LIVE for offline cases only. The recovery page can trigger a fixed conflict on its own temporary copy. The browser cannot supply a fault, clock value or database path. Use `npm start` after a build to serve the application on port 3100.
 
 ## Live Qwen
 

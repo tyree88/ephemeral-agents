@@ -12,7 +12,8 @@
 4. **Optional SPIFFE/SPIRE.** S1–S8 exercise workload identity on a single trusted host.
 5. **PostgreSQL integration.** PG1–PG9 connect an isolated local agent to the protected tool. SPIRE remains optional.
 6. **Optional examples.** B covers local commissioning with an optional A2A adapter, C covers a draft-based token exchange and G covers GKE. Pick each independently. No example gates the local release.
-7. **[Rust transfer](#rust--transfer-the-trusted-authorization-runtime).** M1–M4 test the decision core in the Python host. M5–M7 move authority and enforcement to Rust. M8–M10 migrate clients, prove compatibility and switch the default.
+7. **[Persistent authorization and recovery](#pa--persistent-authorization-and-recovery).** Compare memory and SQLite under the Python host. Keep memory as the default.
+8. **[Rust transfer](#rust--transfer-the-trusted-authorization-runtime).** M1–M4 test the decision core in the Python host. M5–M7 move authority and enforcement to Rust. M8–M10 migrate clients, prove compatibility and switch the default.
 
 ## Task map
 
@@ -155,6 +156,17 @@ Use the [parent issue](https://github.com/tyree88/ephemeral-agents/issues/1) for
 | LVR7 | [#102](https://github.com/tyree88/ephemeral-agents/issues/102) | Exercise revocation, retries, peer failures and shutdown in both reviews | #100 |
 | LVR8 | [#103](https://github.com/tyree88/ephemeral-agents/issues/103) | Reproduce the walkthrough and report verified and inconclusive outcomes | #101, #102 |
 
+### PA · Persistent authorization and recovery
+
+[Project milestone 7](https://github.com/tyree88/ephemeral-agents/milestone/7) tracks the Python recovery experiment separately from Rust milestone M7.
+
+| Steps | Verified boundary |
+| --- | --- |
+| PA1–PA2 · #106–107 | The Python host and evaluator run the [shared contract](SPEC.md#persistent-authorization-and-recovery) on memory. A retry receipt cannot reconstruct a live handle. |
+| PA3–PA6 · #108–111 | The private SQLite store commits approval, retry mapping and journal together. Serialize terminal transitions with use and release. Fail closed on uncertain withdrawal. Verify replay and preserve disputes. |
+| PA7 · [#112](https://github.com/tyree88/ephemeral-agents/issues/112) | Run T1–T9 separately on Python memory and SQLite, then exercise [process exits and contention](tests/test_sqlite_crash.py). A process exit does not simulate power loss. |
+| PA8–PA9 · #113–114 | [Reproduce recovery](docs/sqlite-recovery.md) in the Playground. Show one initial read, zero on stale retry and conflict, and one on fresh approval. Only the final finding publishes. |
+
 ### RUST · Transfer the trusted authorization runtime
 
 **Finish line.** A Python application and an independently running JavaScript worker can use the same Rust runtime. Rust owns the live authorization record, orders revocation against access, mediates provider calls and controls both result release and publication of findings. Removing the Python reference from the runtime path must leave these guarantees intact.
@@ -246,7 +258,7 @@ Cancellation cannot recall an already authorized release. Use distinct observati
 
 **Pass when** independent provider counters reconcile with requests, worker replacement requires new approval, dropped connections never erase reads and cleanup retires workers. Check 24 versus 25 hours, changed stock quantities and cancellation before publication. Run the relevant commands in [Checks and maintenance](PITFALLS.md#checks-and-maintenance), including browser reproduction. Report skips explicitly. A skipped path cannot be claimed as transferred. See PFL-014, PFL-018, PFL-035–038 and PFL-040–048.
 
-**Conditional storage dependency.** [Persistent Authorization and Recovery](https://github.com/tyree88/ephemeral-agents/milestone/7) remains separate. If SQLite is supported at cutover, adapt its accepted contract after M5 and repeat the [shared read](https://github.com/tyree88/ephemeral-agents/issues/106), [crash and contention tests](https://github.com/tyree88/ephemeral-agents/issues/112) and [recovery walkthrough](https://github.com/tyree88/ephemeral-agents/issues/114) against Rust before switching that backend. Preserve verified history, reject every pre-restart handle and require fresh approval. Do not put persistence on the critical path for the in-memory host.
+**Conditional storage dependency.** [Persistent Authorization and Recovery](https://github.com/tyree88/ephemeral-agents/milestone/7) remains separate. Before enabling SQLite on a Rust host, [#139](https://github.com/tyree88/ephemeral-agents/issues/139) requires #112, #114, #128 and #135. Adapt the accepted contract after M5 and repeat the [shared read](https://github.com/tyree88/ephemeral-agents/issues/106), [crash and contention tests](https://github.com/tyree88/ephemeral-agents/issues/112) and [recovery walkthrough](https://github.com/tyree88/ephemeral-agents/issues/114) against Rust before switching that backend. Preserve verified history, reject every pre-restart handle and require fresh approval. Do not put persistence on the critical path for the in-memory host.
 
 #### M10 · Switch the default and retire duplicate enforcement
 
