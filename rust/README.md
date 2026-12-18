@@ -2,6 +2,8 @@
 
 [Rust M1](https://github.com/tyree88/ephemeral-agents/milestone/8) compares one decision at a time with [Authority.authorize](../authorization.py). The library uses only Rust core. The default Python tool remains independent of Rust.
 
+See the [M4 results and reproduction steps](../docs/rust-m4-results.md) for isolated decision timings, protected reads, cancellation under contention and clean installation. Run `python3 -B rust/bench/report.py < rust/bench/m4-v1.jsonl` from the repository root to check the published comparison without a Rust installation.
+
 ## Reproduce from the repository root
 
 Use stable Rust with Cargo, rustfmt and Clippy. The comparison also requires Python 3.12 on the path as `python3`.
