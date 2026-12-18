@@ -1,6 +1,6 @@
 # Portable metadata authorization
 
-[Rust M1](https://github.com/tyree88/ephemeral-agents/milestone/8) compares one decision at a time with [Authority.authorize](../authorization.py#L111). The library uses only Rust core. The Python tool has no Rust dependency.
+[Rust M1](https://github.com/tyree88/ephemeral-agents/milestone/8) compares one decision at a time with [Authority.authorize](https://github.com/tyree88/ephemeral-agents/blob/580897427b910ac33ffe647afb93268afeb40f95/authorization.py#L111). The library uses only Rust core. The Python tool has no Rust dependency.
 
 ## Reproduce from the repository root
 
