@@ -203,6 +203,8 @@ Run `cargo test --manifest-path rust/Cargo.toml --locked --offline` and `python3
 
 #### M4 · Decide whether to expand the transfer
 
+Follow [ADR 0001](docs/adr/0001-trusted-runtime.md) and the [predeclared v1 comparison](docs/rust-m4-comparison.md). Security and portability lead the decision. The current comparison measures a Python host with two decision engines.
+
 [GitHub milestone 11](https://github.com/tyree88/ephemeral-agents/milestone/11) · [RUST8 · #123](https://github.com/tyree88/ephemeral-agents/issues/123) · [RUST9 · #124](https://github.com/tyree88/ephemeral-agents/issues/124) · [RUST10 · #125](https://github.com/tyree88/ephemeral-agents/issues/125)
 
 **After M3.** Compare Python, native Rust and the Python-to-Rust call on identical allow, deny, expiry and mixed concurrent workloads. Separately time a complete protected read, including both checks. Record build profile, machine, sample counts, p50/p95/p99, throughput, memory, failures and clean-install cost. Measure cancellation under contention as well as successful calls.
@@ -218,6 +220,8 @@ Run `cargo test --manifest-path rust/Cargo.toml --locked --offline` and `python3
 **Pass when** [T1 and T4–T8](SPEC.md#testing-decisions) show concurrent identical retries issue one handle without extending its deadline, changed requests conflict, unauthorized closure fails, the first terminal transition wins, and old handles fail after restart. Exercise audit failure and unconfirmed revocation without reopening access. Confirm separate approved and requested resource aliases and no raw handles or payloads in the audit. See PFL-008–013.
 
 #### M6 · Transfer worker binding and protected execution
+
+Repeat the [M4 protected workload](docs/rust-m4-comparison.md) across the independent Rust process boundary, including transport, before claiming end-to-end improvement.
 
 [GitHub milestone 13](https://github.com/tyree88/ephemeral-agents/milestone/13) · [RUST14 · #129](https://github.com/tyree88/ephemeral-agents/issues/129) · [RUST15 · #130](https://github.com/tyree88/ephemeral-agents/issues/130)
 
