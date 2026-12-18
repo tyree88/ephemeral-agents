@@ -40,14 +40,14 @@ export class Investigation {
     for (const listener of this.listeners) listener(event)
   }
 
-  begin(...options) {
-    this.pending = this.prepare(...options)
+  begin(options) {
+    this.pending = this.prepare(options)
     return this.pending
   }
 
   openLive(options) { return openHost(options) }
 
-  async prepare(provider = 'Synthetic', live = false, north = false, example = 'storage', preset = 'standard') {
+  async prepare({ provider = 'Synthetic', live = false, north = false, example = 'storage', preset = 'standard' } = {}) {
     if (preset !== 'standard' && !Object.hasOwn(presets[example] ?? {}, preset)) throw new Error('Invalid preset')
     this.preset = preset
     this.quantity = example === 'order' ? (preset === 'standard' ? 3 : 2) : undefined

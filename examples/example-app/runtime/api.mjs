@@ -82,8 +82,10 @@ export function playground(origin, createRun = () => new Investigation()) {
       if (typeof preset !== 'string' || (preset !== 'standard' && !Object.hasOwn(presets[example] ?? {}, preset))) return reply(400)
       const fresh = createRun()
       sessions.set(sid, fresh)
-      await fresh.begin(provider === 'PostgreSQL' ? 'PostgreSQL' : 'Synthetic',
-        provider.startsWith('Qwen'), provider === 'QwenChanged', example, preset)
+      await fresh.begin({
+        provider: provider === 'PostgreSQL' ? 'PostgreSQL' : 'Synthetic',
+        live: provider.startsWith('Qwen'), north: provider === 'QwenChanged', example, preset,
+      })
       return reply(200, { run: fresh.id })
     }
     if (req.url !== '/play/action' || !run) return reply(403)

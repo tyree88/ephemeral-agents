@@ -227,9 +227,9 @@ test('phone users can start an order from the first screen', async ({ page }) =>
   await expect(page.getByRole('button', { name: 'Start investigation' })).toBeInViewport({ ratio: 1 })
 })
 
-test('replay shows revocation before withholding and preserves an incomplete review', async ({ page }) => {
+for (const example of ['order', 'release']) test(example + ' replay shows revocation before withholding and preserves an incomplete review', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('combobox', { name: 'Example' }).selectOption('order')
+  await page.getByRole('combobox', { name: 'Example' }).selectOption(example)
   await click(page, 'Start investigation')
   await click(page, 'Approve both')
   await click(page, 'Try revoking A during the lookup')
@@ -243,7 +243,7 @@ test('replay shows revocation before withholding and preserves an incomplete rev
   expect(blocked.workers.a).toMatchObject({ permission: 'Revoked', reads: 1, releases: 0 })
   await expect(page.locator('.guide')).toContainText('A received no data')
   await expect(page.locator('.outcome')).toHaveCount(0)
-  await expect(page.getByLabel('Next example')).toHaveValue('order')
+  await expect(page.getByLabel('Next example')).toHaveValue(example)
 })
 
 for (const [index, variant] of ['hold', 'contradiction', 'missing_weights', 'live'].entries()) {

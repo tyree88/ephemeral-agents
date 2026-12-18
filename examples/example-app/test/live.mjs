@@ -6,7 +6,7 @@ for (const north of [false, true]) {
   test('local Qwen on ' + (north ? 'changed' : 'original') + ' alpha', async t => {
     const run = new Investigation()
     t.after(() => run.expire())
-    await run.begin('PostgreSQL', true, north)
+    await run.begin({ live: true, north })
     assert.equal(run.phase, 'proposal', run.events[0].reason)
     for (const action of ['approve', 'read', 'revoke', 'retry', 'renew', 'readAgain', 'finish']) {
       assert.ok(await run.act(action, run.events.length), run.phase)
@@ -42,7 +42,7 @@ test('local Qwen checks an independently approved backup at the threshold', asyn
 test('live release proposal, distinct verified specialists and publication', async t => {
   const run = new Investigation()
   t.after(() => run.expire())
-  await run.begin('Synthetic', true, false, 'release', 'fresh')
+  await run.begin({ live: true, example: 'release', preset: 'fresh' })
   assert.equal(run.phase, 'proposal', run.events[0].reason)
   for (const action of ['approve', 'read', 'publish', 'finish']) {
     assert.ok(await run.act(action, run.events.length), run.phase)
@@ -60,7 +60,7 @@ test('live release proposal, distinct verified specialists and publication', asy
 test('live stale backup can only publish a hold or leave the review incomplete', async t => {
   const run = new Investigation()
   t.after(() => run.expire())
-  await run.begin('Synthetic', true, false, 'release')
+  await run.begin({ live: true, example: 'release' })
   const act = action => run.act(action, run.events.length)
   assert.ok(await act('approve'))
   assert.ok(await act('read'))
@@ -87,7 +87,7 @@ test('live stale backup can only publish a hold or leave the review incomplete',
 test('live order specialists publish independently verified findings', async t => {
   const run = new Investigation()
   t.after(() => run.expire())
-  await run.begin('Synthetic', true, false, 'order')
+  await run.begin({ live: true, example: 'order' })
   assert.equal(run.phase, 'proposal', run.events[0].reason)
   for (const action of ['approve', 'read', 'publish', 'finish']) {
     assert.ok(await run.act(action, run.events.length), JSON.stringify(run.events.filter(e => e.reason)))
@@ -97,4 +97,36 @@ test('live order specialists publish independently verified findings', async t =
   }
   assert.equal(run.workers.a.finding, false)
   assert.equal(run.workers.b.finding, true)
+})
+
+for (const [example, preset] of [['release', 'fresh'], ['order', 'standard']]) {
+  test(example + ' live revocation, retry and fresh approval', async t => {
+    const run = new Investigation()
+    t.after(() => run.expire())
+    await run.begin({ live: true, example, preset })
+    for (const action of ['approve', 'read', 'revoke', 'retry', 'renew', 'readAgain', 'finish']) {
+      assert.ok(await run.act(action, run.events.length), run.phase)
+    }
+    const byKind = kind => run.events.filter(e => e.kind === kind)
+    assert.deepEqual(byKind('lookup').map(e => e.alias), ['a', 'b', 'b', 'a'])
+    assert.deepEqual(byKind('released').map(e => e.request), byKind('lookup').map(e => e.request))
+    assert.deepEqual(byKind('published').map(e => e.request), byKind('lookup').slice(2).map(e => e.request))
+    assert.equal(byKind('denied')[0].reason, 'cancelled')
+    assert.equal(byKind('exited').length, 2)
+    assert.equal(byKind('cleanupFailed').length, 0)
+  })
+}
+
+test('shutdown during a live turn preserves effects and confirms both exits', async t => {
+  const run = new Investigation()
+  t.after(() => run.expire())
+  await run.begin({ live: true, example: 'order' })
+  assert.ok(await run.act('approve', run.events.length))
+  const pending = run.act('read', run.events.length)
+  await Promise.all([pending, run.expire()])
+  for (const kind of ['started', 'lookup', 'released', 'exited']) {
+    assert.deepEqual(run.events.filter(e => e.kind === kind).map(e => e.alias), ['a', 'b'])
+  }
+  assert.equal(run.phase, 'finished')
+  assert.ok(!run.events.some(e => ['published', 'cleanupFailed', 'exitFailed'].includes(e.kind)))
 })

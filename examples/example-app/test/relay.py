@@ -108,6 +108,42 @@ class RelayTests(unittest.TestCase):
                 with self.assertRaises(PermissionError):
                     host.publish("b", "first", False, token)
 
+    def test_status_inference_failures_preserve_effects(self):
+        for example, resource, value in [("order", "stock", 2), ("release", "build", "passed")]:
+            for error in ("timeout", "invalid_reply", "disconnected"):
+                with self.subTest(example=example, error=error), ExitStack() as cleanup:
+                    host = Host(None, cleanup, example=example)
+                    server, client = socket.socketpair()
+                    for sock in (server, client):
+                        cleanup.enter_context(sock)
+                        sock.settimeout(2)
+                    host.channels["a"] = server
+                    host.port = 1
+                    host.approve("a", resource, "one")
+                    selection = {"resource": resource}
+                    tool = {"function": {"name": "read_status", "arguments": json.dumps(selection)}}
+                    reply = ModelError("Late model reply") if error == "timeout" else {"content": "maybe"}
+                    self.model.ask.side_effect = [{"tool_calls": [tool]}, reply]
+                    future = self.pool.submit(host.read, "a", "one")
+                    def exchange(message):
+                        client.sendall(json.dumps(message).encode() + b"\n")
+                        return host.receive(client)
+                    self.assertEqual(exchange({"select": resource}), selection)
+                    self.assertEqual(exchange(selection), {"status": value})
+                    if error == "disconnected":
+                        client.close()
+                    else:
+                        self.assertEqual(exchange({"compare": value}), {"inconclusive": True})
+                    result = future.result(timeout=3)
+                    self.assertEqual(result["reads"], 1)
+                    self.assertTrue(result["released"])
+                    if error == "disconnected":
+                        self.assertTrue(result["disconnected"])
+                    else:
+                        self.assertEqual(result["inference"], error)
+                    with self.assertRaises(PermissionError):
+                        host.publish("a", "one", True, result["request"])
+
     def test_disconnect_after_release(self):
         future = self.start()
         self.client.close()
