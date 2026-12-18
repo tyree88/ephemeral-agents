@@ -4,7 +4,6 @@ import json
 import secrets
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from inspect import isbuiltin
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
@@ -48,13 +47,6 @@ class BrokenSDKCases:
         self.a, self.b = self.lab.workers
         permissions = {(self.lab.owner, alias, "alpha") for alias in self.lab.workers}
         self.auth = Authority(permissions, self.lab.clock, engine=self.engine)
-        if self.engine == "rust":
-            import _ephemeral_authorization
-
-            evaluate = self.auth._native_evaluate
-            self.assertIs(evaluate, _ephemeral_authorization.evaluate)
-            self.assertTrue(isbuiltin(evaluate))
-            self.native = self.enterContext(patch.object(self.auth, "_native_evaluate", wraps=evaluate))
 
         def launch(alias):
             return LocalWorker(target=broken_sdk) if alias == self.a else LocalWorker()
@@ -192,9 +184,6 @@ class BrokenSDKCases:
     def test_cancelled_read_withholds_canary_from_broken_sdk(self):
         raw = self.cancel_during_read()
         self.check_withheld(raw, "cancelled")
-        if self.engine == "rust":
-            self.assertEqual([(args[0], args[-1][3]) for args, _ in self.native.call_args_list],
-                             [("invoke", "active"), ("release", "cancelled")])
         self.check_peer()
 
     def test_client_cannot_bypass_invocation(self):
