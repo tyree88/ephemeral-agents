@@ -230,6 +230,14 @@ Apply the mandate at its declared scope. Ending one assignment need not retire t
 
 Test a worker with two independent assignments after a temporary failure on one. When policy recommends owner review but permits a retry, allow a retry within budget. When review is mandatory for that assignment, an attempted bypass must produce zero additional provider calls or disclosures. The other assignment remains usable. After review, confirm that a cancellation still prevents retry.
 
+### P31 · Emergency restrictions can only narrow authority — Proposed
+
+An authenticated resource owner may impose emergency restrictions within the boundaries the organization assigns to that owner. Enforce every applicable restriction. A resource owner cannot lift an organizational restriction or affect another owner's resources. Removing one restriction leaves all others in force.
+
+Under P18 and P22, enforce a committed restriction at approval, invocation and release without waiting for notifications or assignment cleanup. Retire affected assignments asynchronously. Deny affected operations when current restrictions cannot be verified. Lifting a restriction grants no access and never revives a terminated assignment.
+
+Test with cleanup paused. Restrict Alpha during a read and withhold the result. Reject new Alpha approvals and retries without another provider call. Keep independent Beta access working and reject the Alpha owner's attempt to restrict Beta. Add an organizational block on Alpha, then remove the owner's block. Alpha must remain blocked. After retirement and removal of both blocks, require fresh approval.
+
 ## Applying the principles
 
 Keep the authorization core portable. Use synthetic data and local inference by default. A2A, SPIFFE/SPIRE, Vault, Kubernetes and cloud services remain optional. Keep domain-specific rules in the relevant tool or application. Preserve auditable decisions without recording credentials or unrestricted provider payloads.
