@@ -22,6 +22,14 @@ class AuthorizationCases:
             self.assertIn("private", lab.metadata(bucket, "sample"))
         self.assertEqual(len(lab.calls), 2)
 
+    def open_authority(self):
+        """Backends override this to open a host generation on the same store."""
+        return Authority(self.permissions, self.lab.clock)
+
+    def restart_authority(self):
+        self.auth = self.open_authority()
+        self.tool.authority = self.auth
+
     def setUp(self):
         self.lab = Scenario()
         self.owner = self.lab.owner
@@ -32,7 +40,7 @@ class AuthorizationCases:
             (self.owner, self.a, "beta"),
             ("backup", self.a, "alpha"),
         }
-        self.auth = Authority(self.permissions, self.lab.clock)
+        self.auth = self.open_authority()
         self.host = Host(self.launch)
         self.addCleanup(self.host.close)
         for alias in self.lab.workers:
@@ -103,6 +111,38 @@ class AuthorizationCases:
             self.read(*args, **kwargs)
         self.assertEqual(len(self.lab.calls), before)
 
+    def test_shared_read_contract(self):
+        handle = self.approval(duration=10)
+        self.lab.now = 5
+        self.assertEqual(handle, self.approval(duration=10))
+        self.assertEqual(sum(e["phase"] == "approve" for e in self.auth.events), 1)
+        self.denied(handle, resource="beta")
+        self.assertEqual(self.read(handle), {"region": "east"})
+        request_id = self.lab.calls[0][1]
+        self.assertEqual(
+            [(e["phase"], e["decision"]) for e in self.auth.events
+             if e["request_id"] == request_id],
+            [("invoke", "allow"), ("release", "allow")],
+        )
+        self.assertEqual(self.auth.close(self.owner, handle, "cancelled"), "cancelled")
+        self.denied(handle)
+        self.assertEqual(self.auth.events[-1]["reason"], "cancelled")
+        self.assertEqual(self.lab.calls, [("alpha", request_id)])
+
+    def test_retry_deadline_and_denial_order(self):
+        handle = self.approval(duration=10)
+        self.lab.now = 9
+        self.assertEqual(handle, self.approval(duration=10))
+        self.assertEqual(self.read(handle), {"region": "east"})
+        self.lab.now = 10
+        self.denied(handle, caller=self.b)
+        self.assertEqual(self.auth.events[-1]["reason"], "wrong_worker")
+        self.denied(handle, resource="beta")
+        self.assertEqual(self.auth.events[-1]["reason"], "expired")
+        self.denied(handle)
+        self.assertEqual(self.auth.events[-1]["reason"], "expired")
+        self.assertEqual(len(self.lab.calls), 1)
+
     def test_only_host_selects_status_projection(self):
         def provider(resource, request_id):
             return {"status": 2, "region": "east", "private": "hidden"}
@@ -155,7 +195,7 @@ class AuthorizationCases:
             self.denied(cancelled)
             self.read(active)
 
-        self.tool.authority = Authority(self.permissions, self.lab.clock)
+        self.restart_authority()
         self.denied(active)
         self.denied(cancelled)
 
