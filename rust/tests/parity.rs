@@ -3,7 +3,8 @@
 use ephemeral_authorization::{
     evaluate, Decision, Denial, Input, MetadataAssignment, Phase, State, Transition,
 };
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::mem::discriminant;
 use std::process::Command;
 
 fn expected(decision: &str, reason: &str, transition: &str) -> Decision {
@@ -42,7 +43,9 @@ fn decisions_match_python_authority() {
         String::from_utf8_lossy(&output.stderr)
     );
     let cases = String::from_utf8(output.stdout).unwrap();
-    let mut inputs = HashSet::new();
+    let mut scenarios = HashSet::new();
+    let mut assigned = HashSet::new();
+    let mut missing = HashMap::new();
     for line in cases.lines() {
         // Deliberately keep whitespace in targets such as "alpha ".
         let fields: Vec<_> = line.split('\t').collect();
@@ -51,7 +54,7 @@ fn decisions_match_python_authority() {
         let key = [
             phase, state, worker, approved, caller, action, target, now, deadline,
         ];
-        assert!(inputs.insert(key), "Duplicate reference input {key:?}");
+        assert!(scenarios.insert(key), "Duplicate reference input {key:?}");
         let assignment = match state {
             "missing" => None,
             _ => Some(MetadataAssignment {
@@ -80,11 +83,52 @@ fn decisions_match_python_authority() {
             now: now.parse().unwrap(),
             assignment,
         };
+        // Count the parsed facts passed to evaluate. A missing assignment
+        // discards the approved worker, resource and deadline from the row.
+        let request = (
+            discriminant(&input.phase),
+            input.verified_worker,
+            input.action,
+            input.resource,
+            input.now.to_bits(),
+        );
+        if let Some(grant) = input.assignment {
+            let facts = (
+                grant.worker,
+                grant.recipient,
+                grant.resource,
+                discriminant(&grant.state),
+                grant.deadline.to_bits(),
+            );
+            assert!(
+                assigned.insert((request, facts)),
+                "Duplicate Rust input {key:?}"
+            );
+        } else {
+            *missing.entry(request).or_insert(0) += 1;
+        }
         assert_eq!(
             evaluate(input),
             expected(decision, reason, transition),
             "Case {line:?}"
         );
     }
-    assert_eq!(inputs.len(), 1344, "Incomplete reference matrix");
+    assert_eq!(scenarios.len(), 1_344, "Incomplete reference matrix");
+    assert_eq!(
+        assigned.len(),
+        1_056,
+        "Distinct Rust inputs with an assignment"
+    );
+    assert_eq!(
+        missing.len(),
+        72,
+        "Distinct Rust inputs without an assignment"
+    );
+    for (request, count) in missing {
+        // Two approved workers × two approved resources share each request.
+        assert_eq!(
+            count, 4,
+            "Unexpected missing-assignment count for {request:?}"
+        );
+    }
 }

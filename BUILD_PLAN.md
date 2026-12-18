@@ -171,7 +171,7 @@ Keep the [decision library](rust/README.md) stateless. Put state and I/O in a se
 | RUST2 | [#117](https://github.com/tyree88/ephemeral-agents/issues/117) | Evaluate one metadata invocation or release in stateless Rust | #116 |
 | RUST3 | [#118](https://github.com/tyree88/ephemeral-agents/issues/118) | Compare both implementations offline and catch an incorrect deadline check | #117 |
 
-Run `cargo test --manifest-path rust/Cargo.toml --locked --offline` and `python3 -B -m unittest discover -s tests -v`. Require agreement on all 1,344 cases, including reasons and new expiry transitions. The deliberate deadline error must fail. Verify the separate Rust job in a clean review build. M1 covers only `invoke` and `release` for `metadata.read`. Python still enforces live access.
+Run `cargo test --manifest-path rust/Cargo.toml --locked --offline` and `python3 -B -m unittest discover -s tests -v`. Require agreement on all 1,344 reference scenarios, including reasons and new expiry transitions. Check [1,128 distinct Rust inputs](rust/README.md#reproduce-from-the-repository-root) separately. The deliberate deadline error must fail. Verify the separate Rust job in a clean review build. M1 covers only `invoke` and `release` for `metadata.read`. Python still enforces live access.
 
 #### M2 · Call Rust from the existing protected tool
 
