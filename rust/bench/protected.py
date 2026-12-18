@@ -47,6 +47,11 @@ def verify(auth, lab, waves):
         for (alias, k, message), (_, reply, cancel) in zip(requests, samples, strict=True):
             grant = auth._assignments[message["handle"]]
             history = events.pop(grant.reference)
+            # V1 issues at zero and reads at one. Check the observations
+            # independently of prepare() and the eventual decision.
+            duration = 1 if k == EXPIRE else 300
+            require(grant.request.duration == duration and grant.deadline == duration,
+                    "unexpected assignment duration or deadline")
             admitted = k in (ALLOW, PENDING)
             phases = ["approve"]
             if k == CANCELLED:
@@ -65,6 +70,8 @@ def verify(auth, lab, waves):
             if admitted:
                 expected_calls.add(("alpha", rid))
             for e in history:
+                before_read = e["phase"] == "approve" or (k == CANCELLED and e["phase"] == "cancelled")
+                require(e["time"] == (0 if before_read else 1), "unexpected event time")
                 if e["phase"] in ("invoke", "release"):
                     reason = "approved" if admitted and e["phase"] == "invoke" else REASONS[k]
                     decision = "allow" if reason == "approved" else "deny"

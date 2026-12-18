@@ -162,8 +162,8 @@ class BrokenSDKCases:
             self.assertFalse(value.encode() in raw, "withheld read disclosed provider bytes")
         self.assertTrue(json.loads(raw) == {"error": "Access denied"})
         events = [e for e in self.auth.events if e["request_id"] == request_id]
-        self.assertEqual([(e["phase"], e["reason"]) for e in events],
-                         [("invoke", "approved"), ("release", reason)])
+        self.assertEqual([(e["phase"], e["decision"], e["reason"]) for e in events],
+                         [("invoke", "allow", "approved"), ("release", "deny", reason)])
 
     def test_control_trusting_cached_allow_discloses_canary(self):
         authorize = self.auth.authorize
@@ -207,6 +207,18 @@ class BrokenSDKCases:
             self.assertEqual(len(self.lab.calls), 1)
             self.check_withheld(raw, "authority_unavailable")
             self.check_denied_before_read("authority_unavailable")
+        self.check_peer()
+
+    def test_verifier_unavailable_at_release_withholds_result(self):
+        def verify(channel):
+            if self.lab.calls:
+                raise OSError("synthetic verifier failure")
+            return self.host.verify(channel)
+
+        with patch.object(self.tool, "verify", verify):
+            raw = self.call()
+        self.assertEqual(len(self.lab.calls), 1)
+        self.check_withheld(raw, "verifier_unavailable")
         self.check_peer()
 
     def test_unbound_client_cannot_receive_in_flight_data(self):
