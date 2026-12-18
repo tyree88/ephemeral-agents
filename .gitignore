@@ -21,6 +21,7 @@ secrets/
 traces/
 *.log
 .scratch/
+/rust/target/
 # Local provider credentials and test artifacts
 *.pfx
 *.tfvars

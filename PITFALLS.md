@@ -2,7 +2,7 @@
 
 Before changing a worker, tool or test, find the relevant failure below. Follow the evidence link to see what the check actually proves. Use the ID in the PR review so later contributors can trace the decision.
 
-[Authorization](#local-authorization) · [Release](#reproducibility-and-release) · [Portability](#runtime-portability) · [SPIRE](#optional-spiffespire) · [PostgreSQL](#postgresql-agent) · [Delegation](#dynamic-delegation) · [Local models](#local-models) · [Playground](#playground) · [Checks and maintenance](#checks-and-maintenance)
+[Authorization](#local-authorization) · [Rust](#rust-authorization-core) · [Release](#reproducibility-and-release) · [Portability](#runtime-portability) · [SPIRE](#optional-spiffespire) · [PostgreSQL](#postgresql-agent) · [Delegation](#dynamic-delegation) · [Local models](#local-models) · [Playground](#playground) · [Checks and maintenance](#checks-and-maintenance)
 
 **Resolved** means the observed failure has a fix. **Guarded** marks a failure mode covered by a check. **Local only** limits a result to the trusted host. **Open** identifies a remaining gap. IDs stay stable across milestones.
 
@@ -16,6 +16,13 @@ Before changing a worker, tool or test, find the relevant failure below. Follow 
 | PFL-011 · Guarded | Permissions frozen at issuance still admit a cancelled read. Blocking the entire worker would also break its other approvals. | Recheck the assignment on every invocation. Keep both workers alive. Expect call deltas of `1,0,1,1` versus `1,1,1,1` for the frozen control. | [#11][i11] · [#13][i13] · [PR #42][p42] | [Live and frozen runs][cancel] · [Replay after fresh approval](examples/postgres/test_postgres.py#L117) ([#57](https://github.com/tyree88/ephemeral-agents/issues/57), [PR #63](https://github.com/tyree88/ephemeral-agents/pull/63)) |
 | PFL-012 · Guarded | An admitted read can finish after cancellation or expiry. | Check again before releasing data. One provider call is expected in this race. No result may reach the worker. | [#12][i12] · [PR #42][p42] | [Paused read and deadline][late] |
 | PFL-013 · Guarded | Reusing a cached allow during an outage can bypass revocation. A restarted in-memory authority has lost its state. | Deny when verification or state is unavailable. Preserve cancellation through recovery and reject all old handles after restart. | [#8][i8] · [PR #42][p42] | [Simulated outages and restart][outage] |
+
+## Rust authorization core
+
+| ID · status | Failure and cause | What to preserve | Issue · PR | Regression evidence |
+| --- | --- | --- | --- | --- |
+| PFL-056 · Guarded | A port that checks time before identity can expire an assignment on a denied peer request. Comparing allow and deny alone misses this state change. | Check release recipient and worker first. Only an active assignment reaching its deadline emits an expiry transition. | [#116](https://github.com/tyree88/ephemeral-agents/issues/116) · [#117](https://github.com/tyree88/ephemeral-agents/issues/117) · [#118](https://github.com/tyree88/ephemeral-agents/issues/118) · [PR #145](https://github.com/tyree88/ephemeral-agents/pull/145) | [Native ordering tests](https://github.com/tyree88/ephemeral-agents/blob/1b193d914ebd34d27d7e89338c7d8c70f6818dce/rust/src/tests.rs#L34) and [Python comparison](https://github.com/tyree88/ephemeral-agents/blob/1b193d914ebd34d27d7e89338c7d8c70f6818dce/rust/tests/parity.rs#L33). Host integration remains untested. |
+| PFL-057 · Guarded | Duplicating a target in the parity fixture reduced coverage to 896 distinct inputs while the old 1,344-row check still passed. | Reject duplicate input tuples independently of their expected outcomes and check the matrix size. | [#118](https://github.com/tyree88/ephemeral-agents/issues/118) · [PR #145](https://github.com/tyree88/ephemeral-agents/pull/145) | [Parity guard](https://github.com/tyree88/ephemeral-agents/blob/347adfad24bc65e487b63c8ccd8b7fc0d94905a3/rust/tests/parity.rs#L45-L54) and [manual duplicate control](rust/README.md#reproduce-from-the-repository-root). |
 
 ## Reproducibility and release
 
@@ -111,6 +118,7 @@ Run the relevant checks from the repository root. A workflow or startup check co
 | Live commissioning | [Setup](examples/delegation/EVALUATION.md), then `python3 -m examples.delegation.live --phase 4` |
 | Live model | [Setup](examples/postgres/README.md#run-the-agent), then `examples/postgres/demo.sh --auto` |
 | Offline and host binding | `python3 -m unittest discover -s tests -v` |
+| Rust decisions and Python comparison | `cargo test --manifest-path rust/Cargo.toml --locked --offline` |
 | Docker | `python3 -m unittest discover -s tests -p docker_suite.py -v` |
 | SPIRE registration only | `./lab/run.sh health` |
 | SPIRE identity, shared cases and lifecycle | `./lab/run.sh` |
