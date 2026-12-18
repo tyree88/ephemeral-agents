@@ -272,6 +272,14 @@ Start with the trusted host mediating every exchange. Check permission at send t
 
 Test two agents in the same organization with valid resource assignments. Without communication permission, deliver nothing. Authorize one question and a bounded reply. Reject forwarding to a third agent. Revoke communication while the reply is pending and verify that the host withholds it while unrelated resource assignments remain usable.
 
+### P36 · Agents may propose declassification. An independent authority must approve it — Proposed
+
+Derived findings inherit applicable restrictions from every source. An agent may propose a less restricted representation. Only a trusted enforcement component independent of the proposing agent may authorize that change under organizational policy. Verifying a claim under P10 does not establish permission to disclose it.
+
+Start with explicitly approved transformations. Bind the decision to the source evidence, exact output, permitted recipients and purpose. Preserve provenance and the original evidence restrictions. Before release, recheck current policy, communication authority and what recipients could infer from prior and pending disclosures under P14 and P33–P35. Withhold the output if any required check cannot be completed.
+
+Test a specialist proposing an availability answer from a confidential stock count. Permit only the approved Boolean for the authorized order and recipient. Reject a self-declared public label, an added count or reuse for another purpose. Withdraw permission after verification and confirm that the correct answer is withheld.
+
 ## Applying the principles
 
 Keep the authorization core portable. Use synthetic data and local inference by default. A2A, SPIFFE/SPIRE, Vault, Kubernetes and cloud services remain optional. Keep domain-specific rules in the relevant tool or application. Preserve auditable decisions without recording credentials or unrestricted provider payloads.
