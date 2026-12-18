@@ -160,6 +160,7 @@ class SQLiteAuthorizationTests(AuthorizationCases, unittest.TestCase):
         original = self.tool.provider
 
         def failed_provider(resource, request_id):
+            self.lab.calls.append((resource, request_id))
             self.assertEqual(self.decisions()[0]["request_id"], request_id)
             raise RuntimeError("provider failed")
 
@@ -170,7 +171,7 @@ class SQLiteAuthorizationTests(AuthorizationCases, unittest.TestCase):
             self.tool.invoke(self.host.worker(self.a).channel, {
                 "handle": handle, "action": "metadata.read", "resource": "alpha",
             })
-        self.assertEqual(self.lab.calls, [])
+        self.assertEqual(len(self.lab.calls), 1)
         self.tool.provider = original
         self.assertEqual(self.read(handle), {"region": "east"})
         self.denied(handle, resource="beta")
@@ -179,12 +180,16 @@ class SQLiteAuthorizationTests(AuthorizationCases, unittest.TestCase):
                          [("invoke", "allow"), ("invoke", "allow"),
                           ("release", "allow"), ("invoke", "deny")])
         self.assertTrue(all(e["kind"] == "authorization" for e in events))
-        self.assertEqual(events[1]["request_id"], self.lab.calls[0][1])
-        self.assertEqual(events[2]["request_id"], self.lab.calls[0][1])
+        failed, succeeded = self.lab.calls
+        self.assertEqual(failed, ("alpha", events[0]["request_id"]))
+        self.assertEqual(succeeded, ("alpha", events[1]["request_id"]))
+        self.assertNotEqual(failed[1], succeeded[1])
+        self.assertEqual(events[2]["request_id"], succeeded[1])
+        self.assertNotIn(events[3]["request_id"], (failed[1], succeeded[1]))
         self.assertEqual(events[3]["requested_resource"], "beta")
         self.assertEqual(events[3]["approved_resource"], "alpha")
         for secret in (handle, "synthetic-private-field", "east"):
-            self.assertNotIn(secret, json.dumps(events))
+            self.assertFalse(secret in json.dumps(events))
 
     def test_missing_invocation_record_prevents_provider_call(self):
         handle = self.approval()
@@ -264,7 +269,7 @@ class SQLiteAuthorizationTests(AuthorizationCases, unittest.TestCase):
         previous = self.host.worker(self.a)
         with self.assertRaises(BlockingIOError):
             self.open_authority()
-        self.assertEqual(self.approval(), old)
+        self.assertTrue(self.approval() == old)
         self.restart_authority()
         fresh = self.approval(request_key="fresh")
         with self.assertRaises(PermissionError):
@@ -284,9 +289,9 @@ class SQLiteAuthorizationTests(AuthorizationCases, unittest.TestCase):
             with self.assertRaises(PermissionError):
                 self.auth.history(actor)
         dispute, = self.auth.history("reviewer")
-        self.assertIn("active", dispute["evidence"])
-        self.assertIn("cancelled", dispute["evidence"])
-        self.assertNotIn(handle, dispute["evidence"])
+        self.assertTrue("active" in dispute["evidence"])
+        self.assertTrue("cancelled" in dispute["evidence"])
+        self.assertFalse(handle in dispute["evidence"])
         with self.assertRaises(ValueError):
             self.auth.reconcile("reconciler", dispute["id"])
         self.change("UPDATE assignments SET state='cancelled'")
@@ -302,7 +307,7 @@ class SQLiteAuthorizationTests(AuthorizationCases, unittest.TestCase):
         self.restart_authority()
         resolved, = self.auth.history("reviewer")
         self.assertEqual(resolved["resolved_by"], "reconciler")
-        self.assertEqual(resolved["evidence"], dispute["evidence"])
+        self.assertTrue(resolved["evidence"] == dispute["evidence"])
         self.denied(handle)
         with self.assertRaises(PermissionError):
             self.approval()
