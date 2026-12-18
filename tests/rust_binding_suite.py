@@ -10,15 +10,10 @@ import _ephemeral_authorization
 from authorization import Authority, MetadataTool
 from scenario import LocalWorker, Scenario
 from test_authorization import AuthorizationCases, EXAMPLE
+from test_broken_sdk import BrokenSDKCases
 
 
-class RustAuthorizationTests(AuthorizationCases, unittest.TestCase):
-    def launch(self, alias):
-        return LocalWorker()
-
-    def open_authority(self):
-        return Authority(self.permissions, self.lab.clock, engine="rust")
-
+class NativeTrace:
     @contextmanager
     def trace_native(self):
         evaluate = self.auth._native_evaluate
@@ -33,6 +28,29 @@ class RustAuthorizationTests(AuthorizationCases, unittest.TestCase):
 
         with patch.object(self.auth, "_native_evaluate", observe):
             yield trace
+
+
+class RustBrokenSDKTests(NativeTrace, BrokenSDKCases, unittest.TestCase):
+    engine = "rust"
+
+    def test_cancelled_read_withholds_canary_from_broken_sdk(self):
+        with self.trace_native() as trace:
+            super().test_cancelled_read_withholds_canary_from_broken_sdk()
+        self.assertEqual(
+            [(args[0], args[1], args[-1][3], result) for args, result in trace],
+            [("invoke", self.a, "active", ("approved", False)),
+             ("release", self.a, "cancelled", ("cancelled", False)),
+             ("invoke", self.b, "active", ("approved", False)),
+             ("release", self.b, "active", ("approved", False))],
+        )
+
+
+class RustAuthorizationTests(NativeTrace, AuthorizationCases, unittest.TestCase):
+    def launch(self, alias):
+        return LocalWorker()
+
+    def open_authority(self):
+        return Authority(self.permissions, self.lab.clock, engine="rust")
 
     def test_cancellation_during_read_withholds_result(self):
         with self.trace_native() as trace:
